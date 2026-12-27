@@ -45,11 +45,11 @@ $$p(\Delta \mathbf{z}_t \mid \mathbf{z}_t, \text{obs}) \propto \sum_{i \in \math
 | **2. Long-Horizon (Sim)** | 3D Ball+Ramp 24-step from 2 frames | Persistence: `0.3275` final err | **`0.1205`** (`100%` accel understood) | `artifacts/ch_jepa_all_7_results.json` |
 | **2. Long-Horizon (Real 3D)** | Meta FAIR **IntPhys 2** (`132` 3D clips, Zero-Shot) | PixelDiff `50.0%`, StatelessDINOv2 `58.3%`, Meta V-JEPA 2 `61.3%` | **`63.9%` Overall** (`Easy 75%`, `Hard 75%`) | `artifacts/real3d_intphys2.json` |
 | **3. Causal & Counterfactual** | 92% Spurious Lamp Intervention `do(action, lamp)` | Naive CLS: `50.0%` | **`100.0%` Acc** (`0.0477` `do(no_obs)` err) | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Physics** | Tall Wine Glass (`0.26 rad`) — 0 backprop | H9 0-shot `100% / 0%` | **`100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Physics** | Frictionless Icy Floor (`1.65x` slip) — 0 backprop | H9 0-shot `20.0%` goal / `80.0%` spill | **H10: `83.3%` goal / `16.7%` spill** | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Layout** | Wide Bowl + Double Purple Obstacles | H9 0-shot `90% / 10%` | **`83.3–100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
+| **4. Unfamiliar OOD Physics** | Tall Wine Glass (`0.26 rad`): 0 backprop | H9 0-shot `100% / 0%` | **`100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
+| **4. Unfamiliar OOD Physics** | Frictionless Icy Floor (`1.65x` slip): 0 backprop | H9 0-shot `20.0%` goal / `80.0%` spill | **H10: `83.3%` goal / `16.7%` spill** | `artifacts/ch_jepa_all_7_results.json` |
+| **4. Unfamiliar OOD Layout** | Wide Bowl + Double Purple Obstacles | H9 0-shot `90% / 10%` | **`83.3-100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
 | **5. Hierarchical Planning** | 3D Arm + Water Glass (`Standard` & `3D Occlusion`) | Random `10%`, Myopic `0%/100% spill` | **`100.0%` goal / `0.0%` spill** (`~13.7 ms`) | `artifacts/ch_jepa_all_7_results.json` |
-| **6. Continual Memory** | Return to Standard Mug after 3 OOD Worlds | — | **`100% -> 90–100%`** (`4` slots, `46` recalls) | `artifacts/ch_jepa_all_7_results.json` |
+| **6. Continual Memory** | Return to Standard Mug after 3 OOD Worlds |: | **`100% -> 90-100%`** (`4` slots, `46` recalls) | `artifacts/ch_jepa_all_7_results.json` |
 | **7. Cross-Modal Audio+Vis** | Hidden Bump behind 3D Occluder (`slosh vel MAE`) | Vision-Only: `0.7872` | **`0.5942`** (`24.5%` reduction) | `artifacts/ch_jepa_all_7_results.json` |
 | **7. Real Robotics (Franka)** | `lerobot/droid_100` Unseen Kitchens (`ep 70..81`) | Persistence `0.0396 m` / Stateless Occ `0.0319 m` | **`0.0149 m`** 4-step / **`0.0161 m`** behind 55% occ | `artifacts/real3d_droid_internet.json` |
 | **7. Real Internet Lab Arm** | Wikimedia UR5e (`62%` 3D occlusion latent L2) | Stateless DINOv2: `0.7075` | **`0.4381`** (`38.1%` reduction) | `artifacts/real3d_droid_internet.json` |
@@ -59,11 +59,11 @@ $$p(\Delta \mathbf{z}_t \mid \mathbf{z}_t, \text{obs}) \propto \sum_{i \in \math
 ## 3. Reproducible Launch Videos & Code
 
 ### 5 Demonstration Videos (`JEPA/videos/`)
-1. `Video1_Can_AI_Predict_Physics.mp4` — Pre-move curved 3D trajectory, collision & counterfactual prediction
-2. `Video2_AI_Can_Imagine_What_Happens_Next.mp4` — 16-particle Kernel-CME multimodal branching vs MSE collapse
-3. `Video3_From_Prediction_to_Action.mp4` — Hierarchical A* + CVaR MPC + Partial 3D Occlusion belief tracking
-4. `Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4` — Zero-backprop OOD adaptation + continual memory retention
-5. `Video5_I_Solved_JEPA_Full_Demonstration.mp4` — Integrated flagship autonomous run (OOD + 3D occlusion + `t=10` bump + audio telemetry)
+1. `Video1_Can_AI_Predict_Physics.mp4`: Pre-move curved 3D trajectory, collision & counterfactual prediction
+2. `Video2_AI_Can_Imagine_What_Happens_Next.mp4`: 16-particle Kernel-CME multimodal branching vs MSE collapse
+3. `Video3_From_Prediction_to_Action.mp4`: Hierarchical A* + CVaR MPC + Partial 3D Occlusion belief tracking
+4. `Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4`: Zero-backprop OOD adaptation + continual memory retention
+5. `Video5_I_Solved_JEPA_Full_Demonstration.mp4`: Integrated flagship autonomous run (OOD + 3D occlusion + `t=10` bump + audio telemetry)
 
 ### Reproduction Commands
 ```bash

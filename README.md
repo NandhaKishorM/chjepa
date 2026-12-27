@@ -1,23 +1,92 @@
 # chjepa
 
-**An open-source visual and audio world model that predicts physical motion, imagines multiple possible futures, plans robot actions safely, and adapts to unfamiliar environments without retraining.**
+**An open-source JEPA (Joint-Embedding Predictive Architecture) implementation built for physical prediction, multimodal future imagination, safe robot planning, and online adaptation without retraining.**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pyproject.toml)
 
 ### How It Works
 
-Most world models try to predict one single average future directly from raw pixels. That causes three well-known failures: internal representations collapse into trivial constants, uncertain collisions blur into an impossible middle path, and any change to surface friction or container shape breaks the controller.
+This JEPA implementation follows Yann LeCun's core principle: instead of predicting raw pixels frame by frame, encode observations into an abstract state space and predict how states evolve under actions. Standard JEPA models often suffer from representation collapse, single-point mean averaging across branching futures, spurious background shortcuts, and failure when physical friction changes.
 
-`chjepa` fixes these bottlenecks by separating **perception** (reading the world) from **physics prediction, risk-aware planning, and fast online adaptation**:
+`chjepa` solves these bottlenecks by combining **frozen high-resolution perception** with **causal motion projection, multimodal particle rollouts, risk-aware planning, and fast online adaptation**:
 
-1. **Stable visual and audio perception**: A frozen vision backbone (`dinov2-small`, 224x224 pixels) extracts spatial grid tokens. Subtracting the median table background removes lighting and color changes while preserving object positions and motion. A 16 kHz audio encoder hears rolling speed, impacts, and water sloshing.
+1. **Stable visual and audio perception**: A frozen vision backbone (`dinov2-small`, 224x224 pixels) produces spatial grid tokens. Subtracting the median table background cancels lighting and floor color shifts while preserving object positions and motion. A 16 kHz audio encoder hears rolling speed, impacts, and water sloshing.
 2. **Focusing only on things actions actually change**: Instead of memorizing static background details (such as a colored lamp on a wall), the model builds its state space from frame-to-frame motion and action effects. Background distractions fall out automatically.
 3. **Imagining multiple futures instead of one average**: When a rolling ball hits the edge of a peg, it can bounce left, bounce right, or stop. Rather than averaging left and right into a straight crash, the predictor samples 16 distinct particle paths from nearby physical transitions and estimates calibrated probabilities for each outcome.
 4. **Remembering hidden objects behind obstacles**: When a glass moves behind an opaque barrier, visual patch motion drops. An occlusion belief filter pauses visual updates and keeps tracking position and tilt using learned motion physics and sound until the object reappears.
 5. **Two-level planning and instant adaptation without retraining**: A high-level grid planner finds safe waypoints around obstacles, while a low-level lookahead controller steers smoothly and protects against worst-case spills. When surface slipperiness or glass shape changes, a lightweight surprise monitor detects the shift and updates physical friction and slosh parameters in milliseconds with zero neural network gradient updates, saving each learned setting in memory for future reuse.
 
 ![Benchmark Summary Dashboard](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/artifacts/ch_jepa_7_problems_dashboard.png)
+
+---
+
+## Practical Use Cases (With Your Own Data)
+
+`chjepa` is built for real user inputs: custom `.mp4`/`.webm`/`.mov` videos, folders of image frames, `.wav` audio files, `.csv` trajectory logs, or live sensor arrays.
+
+### 1. Predict Multiple Futures or Run Counterfactuals on Your Own Data
+```python
+from chjepa import JEPAWorldModel
+import numpy as np
+
+# Option A: Fit directly on your own video files (and optional WAV audio)
+wm = JEPAWorldModel(latent_dim=24, n_particles=16).fit_videos(
+    ["./my_clips/run1.mp4", "./my_clips/run2.mp4"],
+    audio_paths=["./my_clips/run1.wav", "./my_clips/run2.wav"],
+)
+z0 = wm.encode("./my_clips/test_clip.mp4")[1]
+futures, branch_probs = wm.rollout_multimodal(z0, steps=12)
+
+# Option B: Fit directly on a user CSV trajectory log
+wm_csv = JEPAWorldModel(latent_dim=8).fit_csv(
+    ["./robot_log.csv"],
+    state_cols=["x", "y", "vx", "vy"],
+    action_cols=["ax", "ay"],
+)
+cf = wm_csv.counterfactual(z0=wm_csv.encode(np.array([[0.1, 0.5, 0.0, 0.0]]))[0],
+                         do_actions_a=np.ones((8, 2)),
+                         do_actions_b=-np.ones((8, 2)))
+```
+
+### 2. Score Physics Violations or Unexpected Anomalies in Custom Videos
+```python
+from chjepa import VideoPhysicsScorer
+
+scorer = VideoPhysicsScorer(fps=4).fit_normal_videos([
+    "./normal/clip_01.mp4",
+    "./normal/clip_02.mp4",
+])
+result = scorer.score_video("./incoming/camera_feed.mp4")
+print(result["surprise_score"], result["estimated_visibility"])
+```
+
+### 3. Drop-In Continual Control with Risk Protection and Memory
+```python
+from chjepa import ContinualWorldAgent
+import numpy as np
+
+action_vectors = np.array([[-0.5, 0.0], [0.0, 0.0], [0.5, 0.0]])
+agent = ContinualWorldAgent(state_dim=4, n_actions=3, action_vectors=action_vectors)
+agent.fit_offline(user_transitions)  # list of (state_t, action_idx, state_next)
+
+# Choose safe actions with your own reward & risk function
+act = agent.select_action(
+    current_state,
+    reward_fn=lambda s, a: -np.linalg.norm(s[:2] - goal_xy),
+    risk_fn=lambda s: abs(s[2]) > 0.35,
+)
+# Adapt online with zero retraining when your environment changes
+agent.observe(current_state, act, next_state)
+agent.save_regime(room_signature, label="warehouse_floor")
+```
+
+### Command Line (User Videos & Reproducible Demos)
+```bash
+chjepa score-video --train-dir ./normal_clips --test-video ./test.mp4
+chjepa predict-video --train-dir ./clips --input-video ./clip.mp4 --steps 12
+chjepa demo --video all --fast
+```
 
 ---
 
@@ -70,14 +139,12 @@ Combining everything in one run: an unfamiliar fragile tall glass on a slippery 
 
 ---
 
-## Quickstart
+## Replicating All 5 Benchmarks
 
-### Install
 ```bash
 pip install chjepa
 ```
 
-### Replicate All 5 Demonstrations in 2 Lines
 ```python
 from chjepa import CHJEPADemo
 
@@ -85,7 +152,7 @@ results = CHJEPADemo().run_all()
 print(results)
 ```
 
-### Replicate Any Single Demonstration (or Export Videos)
+Or run any single experiment:
 ```python
 from chjepa import (
     PhysicsPredictionDemo,
@@ -95,21 +162,8 @@ from chjepa import (
     FlagshipWorldModelDemo,
 )
 
-# Quantitative evaluation for each capability
 print(PhysicsPredictionDemo().run())
-print(MultimodalUncertaintyDemo().run())
-print(HierarchicalPlanningDemo().run())
-print(OODAdaptationDemo().run())
-print(FlagshipWorldModelDemo().run())
-
-# Export any demonstration as an MP4 video (requires ffmpeg on PATH)
 PhysicsPredictionDemo().render_video("video1_physics.mp4")
-```
-
-### Command Line
-```bash
-chjepa demo --video all --fast
-chjepa demo --video 2
 ```
 
 ---
@@ -123,16 +177,19 @@ The repository includes the real video datasets and feature caches used for eval
 
 ---
 
-## Reproducing Benchmarks and Tests
+## References and Citations
 
-Full mathematical derivations and benchmark tables are in [`ARCHITECTURE_AND_BENCHMARKS.md`](ARCHITECTURE_AND_BENCHMARKS.md).
-
-```bash
-pytest
-python real3d/eval_intphys2.py
-python real3d/eval_droid100_and_internet.py
-python real3d/verify_all_7_problems.py
-```
+1. Yann LeCun (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview.
+2. Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA)*. [arXiv:2301.08243](https://arxiv.org/abs/2301.08243).
+3. Adrien Bardes, Jean Ponce, Yann LeCun (2022). *VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning*. [arXiv:2105.04906](https://arxiv.org/abs/2105.04906).
+4. Maxime Oquab, Timothee Darcet, Theo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. [arXiv:2304.07193](https://arxiv.org/abs/2304.07193).
+5. Mido Assran, Adrien Bardes, David Fan, Quentin Garrido, Russell Howes, Mojtaba Komeili, Matthew Muckley, Ammar Rizvi, Claire Roberts, Koustuv Sinha, et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. [arXiv:2506.09985](https://arxiv.org/abs/2506.09985).
+6. Quentin Garrido, Nicolas Ballas, Mahmoud Assran, Adrien Bardes, Laurent Najman, Michael Rabbat, Emmanuel Dupoux, Yann LeCun (2025). *IntPhys 2: Benchmarking Intuitive Physics Understanding in Complex Synthetic Environments*. [arXiv:2506.09849](https://arxiv.org/abs/2506.09849).
+7. Alexander Khazatsky, Karl Pertsch, Suraj Nair, Ashwin Balakrishna, Sudeep Dasari, Siddharth Karamcheti, Soroush Nasiriany, Mohan Kumar Srirama, Lawrence Yunliang Chen, Kirsty Ellis, et al. (2024). *DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset*. [arXiv:2403.12945](https://arxiv.org/abs/2403.12945).
+8. Yonathan Efroni, Dipendra Misra, Akshay Krishnamurthy, Alekh Agarwal, John Langford (2022). *Provably Filtering Exogenous Distractors using Multistep Inverse Dynamics*. [arXiv:2110.08847](https://arxiv.org/abs/2110.08847).
+9. Le Song, Jonathan Huang, Alex Smola, Kenji Fukumizu (2009). *Hilbert Space Embeddings of Conditional Distributions with Applications to Dynamical Systems*. ICML 2009.
+10. R. Tyrrell Rockafellar, Stanislav Uryasev (2000). *Optimization of Conditional Value-at-Risk*. Journal of Risk, 2(3), 21-41.
+11. E. S. Page (1954). *Continuous Inspection Schemes*. Biometrika, 41(1/2), 100-115.
 
 ---
 

@@ -49,11 +49,21 @@ from .vision import (
     load_video_frames_ffmpeg,
     spatial_invariant_patch_feat,
 )
+from .world_model import (
+    ContinualWorldAgent,
+    JEPAWorldModel,
+    VideoPhysicsScorer,
+    load_wav_chunks,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
     "__version__",
+    "JEPAWorldModel",
+    "VideoPhysicsScorer",
+    "ContinualWorldAgent",
+    "load_wav_chunks",
     "AudioSpecEncoder",
     "HighResDINOv2Backbone",
     "OcclusionBeliefFilter",
