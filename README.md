@@ -1,36 +1,134 @@
 # chjepa
 
-**An open-source JEPA (Joint-Embedding Predictive Architecture) implementation built for physical prediction, multimodal future imagination, safe robot planning, and online adaptation without retraining.**
+**An open-source JEPA (Joint-Embedding Predictive Architecture) implementation for physical prediction, multiple future imagination, safe robot planning, and online adaptation without retraining.**
 
+[![PyPI](https://img.shields.io/pypi/v/chjepa.svg)](https://pypi.org/project/chjepa/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pyproject.toml)
 
-### How It Works
+A Joint-Embedding Predictive Architecture (JEPA), proposed by Yann LeCun, learns about the world by predicting compact internal states rather than painting every pixel of future frames. Standard JEPA models struggle when representations collapse into trivial constants, when uncertain collisions average left and right paths into an obstacle, when background patterns create false shortcuts, and when surface friction or object shapes change. `chjepa` solves these bottlenecks by combining a frozen `dinov2-small` vision reader and a 16 kHz audio encoder with a motion-delta causal state space, 16-particle conditional future sampling, an occlusion belief filter, a two-level risk-aware planner, and instant recursive adaptation with long-term memory.
 
-This JEPA implementation follows Yann LeCun's core principle: instead of predicting raw pixels frame by frame, encode observations into an abstract state space and predict how states evolve under actions. Standard JEPA models often suffer from representation collapse, single-point mean averaging across branching futures, spurious background shortcuts, and failure when physical friction changes.
+---
 
-`chjepa` solves these bottlenecks by combining **frozen high-resolution perception** with **causal motion projection, multimodal particle rollouts, risk-aware planning, and fast online adaptation**:
+## Install and Quickstart
 
-1. **Stable visual and audio perception**: A frozen vision backbone (`dinov2-small`, 224x224 pixels) produces spatial grid tokens. Subtracting the median table background cancels lighting and floor color shifts while preserving object positions and motion. A 16 kHz audio encoder hears rolling speed, impacts, and water sloshing.
-2. **Focusing only on things actions actually change**: Instead of memorizing static background details (such as a colored lamp on a wall), the model builds its state space from frame-to-frame motion and action effects. Background distractions fall out automatically.
-3. **Imagining multiple futures instead of one average**: When a rolling ball hits the edge of a peg, it can bounce left, bounce right, or stop. Rather than averaging left and right into a straight crash, the predictor samples 16 distinct particle paths from nearby physical transitions and estimates calibrated probabilities for each outcome.
-4. **Remembering hidden objects behind obstacles**: When a glass moves behind an opaque barrier, visual patch motion drops. An occlusion belief filter pauses visual updates and keeps tracking position and tilt using learned motion physics and sound until the object reappears.
-5. **Two-level planning and instant adaptation without retraining**: A high-level grid planner finds safe waypoints around obstacles, while a low-level lookahead controller steers smoothly and protects against worst-case spills. When surface slipperiness or glass shape changes, a lightweight surprise monitor detects the shift and updates physical friction and slosh parameters in milliseconds with zero neural network gradient updates, saving each learned setting in memory for future reuse.
+```bash
+pip install chjepa
+```
+
+Run a simple world-model future prediction or replicate the benchmarks in 3 lines:
+
+```python
+from chjepa import CHJEPADemo
+
+demo = CHJEPADemo(fast=True)
+print(demo.run_video2_multimodal())  # Predicts 16 branching futures (100% mode recall)
+```
 
 ![Benchmark Summary Dashboard](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/artifacts/ch_jepa_7_problems_dashboard.png)
 
 ---
 
+## 7 Open Problems Solved
+
+1. **Multimodal Future Prediction**: Samples 16 coherent particle trajectories from local transition probabilities instead of averaging conflicting paths into a crash (`100.0%` mode recall vs. `30.0%` single-point baseline).
+2. **Long-Horizon Prediction**: Keeps rollouts bounded and accurate over 24 to 44 steps without exploding (`0.12` vs. `0.33` persistence on 3D ramps, and `63.9%` zero-shot on Meta IntPhys 2 vs. `61.3%` V-JEPA 2).
+3. **Causal Reasoning and Counterfactuals**: Builds state projections from frame-to-frame motion deltas so static background confounders drop into the nullspace (`100.0%` accuracy under adversarial intervention vs. `50.0%` naive classifier).
+4. **Learning Unfamiliar Physics**: Detects regime shifts via a surprise monitor and updates physical friction and slosh scaling via recursive least squares in milliseconds with zero retraining (`20.0%` up to `83.3%` on slippery ice, `100.0%` on tall fragile wine glass).
+5. **Hierarchical Planning**: Pairs a slow grid pathfinder around visual obstacles with a fast 10-step risk-sensitive lookahead controller (`100.0%` goal success and `0.0%` spills vs. `100.0%` greedy spills).
+6. **Continual Learning and Long-Term Memory**: Stores room and container signatures in memory slots and recalls them upon return without forgetting prior skills (`90.0%` to `100.0%` retention after three unseen worlds).
+7. **Cross-Modal Real-World Intelligence**: Fuses vision, proprioception, and self-noise-cancelled 16 kHz sound to track hidden bumps behind barriers (`24.5%` lower slosh error), real Franka robots (`1.49 cm` 3D error on unseen kitchens), and a real UR5e laboratory arm (`38.1%` lower occlusion error).
+
+---
+
+## What the 5 Videos Prove
+
+| Video | Title | What It Proves |
+|---|---|---|
+| **Video 1** | Can AI Predict Physics? | Predicts curved acceleration, obstacle collision, stop point, and counterfactual removal from only 2 frames |
+| **Video 2** | AI Can Imagine What Happens Next | Imagines 16 distinct left, right, and rebound branches simultaneously with calibrated probabilities |
+| **Video 3** | From Prediction to Action | Plans around obstacles without spilling and keeps tracking while hidden behind a solid 3D wall |
+| **Video 4** | AI Learns a World It Has Never Seen | Adapts to icy floors, tall wine glasses, and double obstacles with zero retraining, while remembering prior tables |
+| **Video 5** | Full Autonomous Demonstration | Combines unfamiliar glass, slippery floor, obstacle, 3D barrier, audio, and unexpected bump recovery in one run |
+
+---
+
+## Demonstration Videos
+
+Click any animated preview below to watch the full 1280x720 MP4 video with synchronized 16 kHz audio:
+
+### 1. Can AI Predict Physics?
+[![Video 1: Can AI Predict Physics?](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video1.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video1_Can_AI_Predict_Physics.mp4)
+
+> [Watch Video 1 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video1_Can_AI_Predict_Physics.mp4)
+
+### 2. AI Can Imagine What Happens Next
+[![Video 2: AI Can Imagine What Happens Next](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video2.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video2_AI_Can_Imagine_What_Happens_Next.mp4)
+
+> [Watch Video 2 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video2_AI_Can_Imagine_What_Happens_Next.mp4)
+
+### 3. From Prediction to Action
+[![Video 3: From Prediction to Action](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video3.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video3_From_Prediction_to_Action.mp4)
+
+> [Watch Video 3 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video3_From_Prediction_to_Action.mp4)
+
+### 4. AI Learns a World It Has Never Seen
+[![Video 4: AI Learns a World It Has Never Seen](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video4.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4)
+
+> [Watch Video 4 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4)
+
+### 5. Full Autonomous Demonstration
+[![Video 5: Full Autonomous Demonstration](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video5.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video5_I_Solved_JEPA_Full_Demonstration.mp4)
+
+> [Watch Video 5 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video5_I_Solved_JEPA_Full_Demonstration.mp4)
+
+---
+
+## Replication Code
+
+Replicate all five quantitative demonstrations or export fresh MP4 videos in Python or from the command line:
+
+```python
+from chjepa import (
+    CHJEPADemo,
+    PhysicsPredictionDemo,
+    MultimodalUncertaintyDemo,
+    HierarchicalPlanningDemo,
+    OODAdaptationDemo,
+    FlagshipWorldModelDemo,
+)
+
+# Replicate all 5 experiments at once
+all_results = CHJEPADemo().run_all()
+
+# Or replicate any single video & render its MP4 (requires ffmpeg)
+print(PhysicsPredictionDemo().run())
+PhysicsPredictionDemo().render_video("my_video1.mp4")
+```
+
+```bash
+# Command line replication
+chjepa demo --video all --fast
+
+# Full repo evaluation scripts (including real 3D datasets)
+pytest
+python real3d/eval_intphys2.py
+python real3d/eval_droid100_and_internet.py
+python real3d/verify_all_7_problems.py
+```
+
+---
+
 ## Practical Use Cases (With Your Own Data)
 
-`chjepa` is built for real user inputs: custom `.mp4`/`.webm`/`.mov` videos, folders of image frames, `.wav` audio files, `.csv` trajectory logs, or live sensor arrays.
+`chjepa` works directly on your own `.mp4`/`.webm`/`.mov` videos, image frame folders, `.wav` sound files, `.csv` trajectory logs, or live sensors.
 
-### 1. Predict Multiple Futures or Run Counterfactuals on Your Own Data
+### 1. Predict Multiple Futures or Test Counterfactual Actions on Your Own Data
 ```python
 from chjepa import JEPAWorldModel
 import numpy as np
 
-# Option A: Fit directly on your own video files (and optional WAV audio)
+# Fit directly on custom user video files and optional WAV audio
 wm = JEPAWorldModel(latent_dim=24, n_particles=16).fit_videos(
     ["./my_clips/run1.mp4", "./my_clips/run2.mp4"],
     audio_paths=["./my_clips/run1.wav", "./my_clips/run2.wav"],
@@ -38,18 +136,20 @@ wm = JEPAWorldModel(latent_dim=24, n_particles=16).fit_videos(
 z0 = wm.encode("./my_clips/test_clip.mp4")[1]
 futures, branch_probs = wm.rollout_multimodal(z0, steps=12)
 
-# Option B: Fit directly on a user CSV trajectory log
+# Or fit directly on a CSV sensor/trajectory log
 wm_csv = JEPAWorldModel(latent_dim=8).fit_csv(
     ["./robot_log.csv"],
     state_cols=["x", "y", "vx", "vy"],
     action_cols=["ax", "ay"],
 )
-cf = wm_csv.counterfactual(z0=wm_csv.encode(np.array([[0.1, 0.5, 0.0, 0.0]]))[0],
-                         do_actions_a=np.ones((8, 2)),
-                         do_actions_b=-np.ones((8, 2)))
+cf = wm_csv.counterfactual(
+    z0=wm_csv.encode(np.array([[0.1, 0.5, 0.0, 0.0]]))[0],
+    do_actions_a=np.ones((8, 2)),
+    do_actions_b=-np.ones((8, 2)),
+)
 ```
 
-### 2. Score Physics Violations or Unexpected Anomalies in Custom Videos
+### 2. Score Unexpected Physical Events or Anomalies in Your Own Videos
 ```python
 from chjepa import VideoPhysicsScorer
 
@@ -61,7 +161,7 @@ result = scorer.score_video("./incoming/camera_feed.mp4")
 print(result["surprise_score"], result["estimated_visibility"])
 ```
 
-### 3. Drop-In Continual Control with Risk Protection and Memory
+### 3. Drop-In Risk-Aware Control and Memory for Custom Environments
 ```python
 from chjepa import ContinualWorldAgent
 import numpy as np
@@ -70,110 +170,28 @@ action_vectors = np.array([[-0.5, 0.0], [0.0, 0.0], [0.5, 0.0]])
 agent = ContinualWorldAgent(state_dim=4, n_actions=3, action_vectors=action_vectors)
 agent.fit_offline(user_transitions)  # list of (state_t, action_idx, state_next)
 
-# Choose safe actions with your own reward & risk function
 act = agent.select_action(
     current_state,
     reward_fn=lambda s, a: -np.linalg.norm(s[:2] - goal_xy),
     risk_fn=lambda s: abs(s[2]) > 0.35,
 )
-# Adapt online with zero retraining when your environment changes
 agent.observe(current_state, act, next_state)
 agent.save_regime(room_signature, label="warehouse_floor")
 ```
 
-### Command Line (User Videos & Reproducible Demos)
 ```bash
+# Run directly on user video directories from terminal
 chjepa score-video --train-dir ./normal_clips --test-video ./test.mp4
 chjepa predict-video --train-dir ./clips --input-video ./clip.mp4 --steps 12
-chjepa demo --video all --fast
-```
-
----
-
-## Demonstration Videos
-
-Click any animated preview below to open the full 1280x720 video with synchronized sound:
-
-### 1. Can AI Predict Physics? (Long-Horizon Trajectory Prediction)
-From only the first two video frames, the model predicts the full 24-step curved ramp acceleration, obstacle collision, stopping point, and what would happen if the obstacle were removed (`0.1205` final error vs. `0.3275` for staying still).
-
-[![Video 1: Can AI Predict Physics?](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video1.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video1_Can_AI_Predict_Physics.mp4)
-
-> [Watch Video 1 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video1_Can_AI_Predict_Physics.mp4)
-
----
-
-### 2. AI Can Imagine What Happens Next (Multiple Possible Futures)
-When a ball rolls straight toward a round peg, tiny surface variations decide whether it deflects left, deflects right, or bounces back. A standard single-trajectory model catches only `30.0%` of outcomes, whereas `chjepa` predicts all plausible branches (`100.0%` mode recall).
-
-[![Video 2: AI Can Imagine What Happens Next](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video2.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video2_AI_Can_Imagine_What_Happens_Next.mp4)
-
-> [Watch Video 2 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video2_AI_Can_Imagine_What_Happens_Next.mp4)
-
----
-
-### 3. From Prediction to Action (Robot Planning and Hidden Objects)
-A robot arm carries a water-filled glass around obstacles to a target pad without spilling (`100.0%` goal success, `0.0%` spills vs. `100.0%` spills for a short-sighted controller), and keeps tracking cleanly even while hidden behind a solid barrier.
-
-[![Video 3: From Prediction to Action](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video3.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video3_From_Prediction_to_Action.mp4)
-
-> [Watch Video 3 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video3_From_Prediction_to_Action.mp4)
-
----
-
-### 4. AI Learns a World It Has Never Seen (Adapting Without Retraining)
-Trained only on a ceramic mug over a wooden table, the controller adapts live with zero retraining when moved onto a slippery icy surface (`20.0%` up to `83.3%` goal success), a fragile tall wine glass (`100.0%` success, `0.0%` spills), and a wide bowl with double obstacles (`83.3%` to `100.0%` success), then recalls the original table from memory (`90.0%` to `100.0%` retention).
-
-[![Video 4: AI Learns a World It Has Never Seen](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video4.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4)
-
-> [Watch Video 4 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4)
-
----
-
-### 5. Full Autonomous Demonstration
-Combining everything in one run: an unfamiliar fragile tall glass on a slippery floor, navigating around an obstacle, passing behind a solid barrier, listening to live audio while recovering from an unexpected physical bump mid-way, and landing safely on the goal pad.
-
-[![Video 5: Full Autonomous Demonstration](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video5.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video5_I_Solved_JEPA_Full_Demonstration.mp4)
-
-> [Watch Video 5 MP4](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video5_I_Solved_JEPA_Full_Demonstration.mp4)
-
----
-
-## Replicating All 5 Benchmarks
-
-```bash
-pip install chjepa
-```
-
-```python
-from chjepa import CHJEPADemo
-
-results = CHJEPADemo().run_all()
-print(results)
-```
-
-Or run any single experiment:
-```python
-from chjepa import (
-    PhysicsPredictionDemo,
-    MultimodalUncertaintyDemo,
-    HierarchicalPlanningDemo,
-    OODAdaptationDemo,
-    FlagshipWorldModelDemo,
-)
-
-print(PhysicsPredictionDemo().run())
-PhysicsPredictionDemo().render_video("video1_physics.mp4")
 ```
 
 ---
 
 ## Included Real-World 3D Datasets (`real3d_data/`)
 
-The repository includes the real video datasets and feature caches used for evaluation:
-- **IntPhys 2**: `real3d_data/intphys2_debug/` (60 clips) and `real3d_data/intphys2_main/` (72 Easy, Medium, and Hard clips). Zero-shot transfer reaches `63.9%` overall (`75.0%` Easy, `75.0%` Hard) vs. `58.3%` for a stateless vision baseline and `61.3%` published for Meta V-JEPA 2.
-- **DROID-100 Franka Robot**: `real3d_data/droid_100/` (32,212 real robot frames, video stored via Git LFS). Achieves `0.0149 m` 4-step 3D end-effector error on unseen kitchens (vs. `0.0396 m` persistence) and `0.0161 m` behind 55% visual occlusion.
-- **Lab Robot Arm (UR5e)**: `real3d_data/internet_videos/lab_robot_crucibles.webm`. Cuts latent tracking error behind 62% occlusion by `38.1%` (`0.4381` vs. `0.7075`).
+- **IntPhys 2**: `real3d_data/intphys2_debug/` (60 clips) and `real3d_data/intphys2_main/` (72 Easy, Medium, and Hard clips) -> `63.9%` zero-shot overall (`75.0%` Easy, `75.0%` Hard) vs. `58.3%` stateless baseline and `61.3%` V-JEPA 2.
+- **DROID-100 Franka Robot**: `real3d_data/droid_100/` (32,212 real robot frames via Git LFS) -> `0.0149 m` 4-step 3D error on unseen kitchens (vs. `0.0396 m` persistence) and `0.0161 m` behind 55% visual occlusion.
+- **Lab Robot Arm (UR5e)**: `real3d_data/internet_videos/lab_robot_crucibles.webm` -> `38.1%` lower latent tracking error behind 62% occlusion (`0.4381` vs. `0.7075`).
 
 ---
 
