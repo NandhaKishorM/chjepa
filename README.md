@@ -55,7 +55,16 @@ print(demo.run_video2_multimodal())  # Predicts 16 branching futures (100% mode 
 
 ## Demonstration Videos
 
-Click any animated preview below to watch the full 1280x720 MP4 video with synchronized 16 kHz audio:
+### Full 5-in-1 Combined Demonstration (All 5 Experiments, 49s)
+Watch all five demonstrations back-to-back in a single video with synchronized 16 kHz audio, or browse the individual videos below:
+
+[![Full 5-Demo Compilation](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Full_Compilation.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/CH_JEPA_Full_5_Demo_Compilation.mp4)
+
+> [Watch Full Combined MP4 (`videos/CH_JEPA_Full_5_Demo_Compilation.mp4`)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/CH_JEPA_Full_5_Demo_Compilation.mp4)
+
+---
+
+### Individual Videos
 
 ### 1. Can AI Predict Physics?
 [![Video 1: Can AI Predict Physics?](https://raw.githubusercontent.com/NandhaKishorM/chjepa/main/videos/previews/Video1.gif)](https://github.com/NandhaKishorM/chjepa/blob/main/videos/Video1_Can_AI_Predict_Physics.mp4)
