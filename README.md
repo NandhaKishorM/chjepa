@@ -179,17 +179,17 @@ The repository includes the real video datasets and feature caches used for eval
 
 ## References and Citations
 
-1. Yann LeCun (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview.
-2. Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA)*. [arXiv:2301.08243](https://arxiv.org/abs/2301.08243).
-3. Adrien Bardes, Jean Ponce, Yann LeCun (2022). *VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning*. [arXiv:2105.04906](https://arxiv.org/abs/2105.04906).
-4. Maxime Oquab, Timothee Darcet, Theo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. [arXiv:2304.07193](https://arxiv.org/abs/2304.07193).
-5. Mido Assran, Adrien Bardes, David Fan, Quentin Garrido, Russell Howes, Mojtaba Komeili, Matthew Muckley, Ammar Rizvi, Claire Roberts, Koustuv Sinha, et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. [arXiv:2506.09985](https://arxiv.org/abs/2506.09985).
-6. Quentin Garrido, Nicolas Ballas, Mahmoud Assran, Adrien Bardes, Laurent Najman, Michael Rabbat, Emmanuel Dupoux, Yann LeCun (2025). *IntPhys 2: Benchmarking Intuitive Physics Understanding in Complex Synthetic Environments*. [arXiv:2506.09849](https://arxiv.org/abs/2506.09849).
+1. Yann LeCun (2022). *A Path Towards Autonomous Machine Intelligence*. Version 0.9.2 (June 2022), [OpenReview](https://openreview.net/forum?id=BZ5a1r-kVsf).
+2. Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2023), pp. 15619-15629. [arXiv:2301.08243](https://arxiv.org/abs/2301.08243).
+3. Adrien Bardes, Jean Ponce, Yann LeCun (2022). *VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning*. International Conference on Learning Representations (ICLR 2022). [arXiv:2105.04906](https://arxiv.org/abs/2105.04906).
+4. Maxime Oquab, Timothee Darcet, Theo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, et al. (2024). *DINOv2: Learning Robust Visual Features without Supervision*. Transactions on Machine Learning Research (TMLR 2024). [arXiv:2304.07193](https://arxiv.org/abs/2304.07193).
+5. Mahmoud Assran, Adrien Bardes, David Fan, Quentin Garrido, Russell Howes, Mojtaba Komeili, Matthew Muckley, Ammar Rizvi, Claire Roberts, Koustuv Sinha, et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. [arXiv:2506.09985](https://arxiv.org/abs/2506.09985).
+6. Florian Bordes, Quentin Garrido, Justine T. Kao, Adina Williams, Michael Rabbat, Emmanuel Dupoux (2025). *IntPhys 2: Benchmarking Intuitive Physics Understanding in Complex Synthetic Environments*. [arXiv:2506.09849](https://arxiv.org/abs/2506.09849).
 7. Alexander Khazatsky, Karl Pertsch, Suraj Nair, Ashwin Balakrishna, Sudeep Dasari, Siddharth Karamcheti, Soroush Nasiriany, Mohan Kumar Srirama, Lawrence Yunliang Chen, Kirsty Ellis, et al. (2024). *DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset*. [arXiv:2403.12945](https://arxiv.org/abs/2403.12945).
-8. Yonathan Efroni, Dipendra Misra, Akshay Krishnamurthy, Alekh Agarwal, John Langford (2022). *Provably Filtering Exogenous Distractors using Multistep Inverse Dynamics*. [arXiv:2110.08847](https://arxiv.org/abs/2110.08847).
-9. Le Song, Jonathan Huang, Alex Smola, Kenji Fukumizu (2009). *Hilbert Space Embeddings of Conditional Distributions with Applications to Dynamical Systems*. ICML 2009.
-10. R. Tyrrell Rockafellar, Stanislav Uryasev (2000). *Optimization of Conditional Value-at-Risk*. Journal of Risk, 2(3), 21-41.
-11. E. S. Page (1954). *Continuous Inspection Schemes*. Biometrika, 41(1/2), 100-115.
+8. Yonathan Efroni, Dipendra Misra, Akshay Krishnamurthy, Alekh Agarwal, John Langford (2022). *Provable RL with Exogenous Distractors via Multistep Inverse Dynamics*. International Conference on Learning Representations (ICLR 2022). [arXiv:2110.08847](https://arxiv.org/abs/2110.08847).
+9. Le Song, Jonathan Huang, Alex Smola, Kenji Fukumizu (2009). *Hilbert Space Embeddings of Conditional Distributions with Applications to Dynamical Systems*. Proceedings of the 26th International Conference on Machine Learning (ICML 2009), pp. 961-968. [DOI: 10.1145/1553374.1553497](https://doi.org/10.1145/1553374.1553497).
+10. R. Tyrrell Rockafellar, Stanislav Uryasev (2000). *Optimization of Conditional Value-at-Risk*. Journal of Risk, 2(3), pp. 21-41. [DOI: 10.21314/JOR.2000.038](https://doi.org/10.21314/JOR.2000.038).
+11. E. S. Page (1954). *Continuous Inspection Schemes*. Biometrika, 41(1-2), pp. 100-115. [DOI: 10.1093/biomet/41.1-2.100](https://doi.org/10.1093/biomet/41.1-2.100).
 
 ---
 
