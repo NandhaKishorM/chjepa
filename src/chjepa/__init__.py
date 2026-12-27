@@ -1,0 +1,96 @@
+"""CH-JEPA: Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA World Model."""
+
+from .audio import AudioSpecEncoder
+from .demos import (
+    CHJEPADemo,
+    FlagshipWorldModelDemo,
+    HierarchicalPlanningDemo,
+    MultimodalUncertaintyDemo,
+    OODAdaptationDemo,
+    PhysicsPredictionDemo,
+    WorldModelContext,
+)
+from .jepa_2d import (
+    AuxiliaryOutcomeHeads,
+    ConvJEPAEncoder,
+    DeterministicPredictor,
+    ModelFreeVisualPolicy,
+    MultimodalPredictor,
+    compute_collapse_metrics,
+    jepa_infonce_vicreg_loss,
+    representation_collapse_report,
+    vicreg_loss,
+)
+from .sim3d import (
+    ARM_ACTION_NAMES,
+    ARM_ACTIONS,
+    Arm3DConfig,
+    BallRamp3DEnv,
+    Ramp3DConfig,
+    TableArm3DEnv,
+    render_arm_3d,
+    render_ramp_3d,
+    synthesize_arm_audio,
+    synthesize_ramp_audio,
+)
+from .solver import (
+    CausalMultimodalRampJEPA,
+    HierarchicalH9H10ArmAgent,
+    OnlineEWRLS,
+    RegimeMemorySlot,
+    locate_moving_glass_xy,
+    parse_visual_scene_costmap,
+    plan_macro_waypoints,
+)
+from .vision import (
+    HighResDINOv2Backbone,
+    OcclusionBeliefFilter,
+    extract_invariant_sequence,
+    load_video_frames_ffmpeg,
+    spatial_invariant_patch_feat,
+)
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "__version__",
+    "AudioSpecEncoder",
+    "HighResDINOv2Backbone",
+    "OcclusionBeliefFilter",
+    "load_video_frames_ffmpeg",
+    "spatial_invariant_patch_feat",
+    "extract_invariant_sequence",
+    "ARM_ACTIONS",
+    "ARM_ACTION_NAMES",
+    "Ramp3DConfig",
+    "Arm3DConfig",
+    "BallRamp3DEnv",
+    "TableArm3DEnv",
+    "render_ramp_3d",
+    "render_arm_3d",
+    "synthesize_ramp_audio",
+    "synthesize_arm_audio",
+    "OnlineEWRLS",
+    "RegimeMemorySlot",
+    "parse_visual_scene_costmap",
+    "locate_moving_glass_xy",
+    "plan_macro_waypoints",
+    "CausalMultimodalRampJEPA",
+    "HierarchicalH9H10ArmAgent",
+    "ConvJEPAEncoder",
+    "DeterministicPredictor",
+    "MultimodalPredictor",
+    "AuxiliaryOutcomeHeads",
+    "ModelFreeVisualPolicy",
+    "jepa_infonce_vicreg_loss",
+    "vicreg_loss",
+    "compute_collapse_metrics",
+    "representation_collapse_report",
+    "WorldModelContext",
+    "PhysicsPredictionDemo",
+    "MultimodalUncertaintyDemo",
+    "HierarchicalPlanningDemo",
+    "OODAdaptationDemo",
+    "FlagshipWorldModelDemo",
+    "CHJEPADemo",
+]

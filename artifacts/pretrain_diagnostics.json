@@ -1,0 +1,39 @@
+{
+  "train_seconds": 173.0,
+  "collapse_cme_jepa": {
+    "n_samples": 1827,
+    "dim": 64,
+    "effective_rank": 33.96,
+    "rank_utilization_pct": 53.1,
+    "mean_dim_std": 1.12109,
+    "min_dim_std": 0.90791,
+    "off_diag_cov_rms": 0.293776,
+    "random_pair_cos_mean": 0.4578,
+    "random_pair_cos_std": 0.1858,
+    "collapsed": false
+  },
+  "collapse_det_jepa": {
+    "n_samples": 837,
+    "dim": 64,
+    "effective_rank": 48.43,
+    "rank_utilization_pct": 75.7,
+    "mean_dim_std": 1.19181,
+    "min_dim_std": 0.96039,
+    "off_diag_cov_rms": 0.132637,
+    "random_pair_cos_mean": 0.4353,
+    "random_pair_cos_std": 0.1069,
+    "collapsed": false
+  },
+  "linear_probe_ramp_r2": {
+    "bx": 0.6441,
+    "by": 0.5815,
+    "vx": 0.4545,
+    "vy": -0.4066
+  },
+  "linear_probe_arm_r2": {
+    "gx": 0.8019,
+    "gy": 0.4646,
+    "vx": 0.2654,
+    "slosh_theta": 0.1609
+  }
+}

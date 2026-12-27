@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chjepa"
+version = "0.1.0"
+description = "CH-JEPA: Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA World Model with Kernel-CME Uncertainty, Hierarchical CVaR Planning, and Zero-Backprop Continual Adaptation"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+authors = [
+  { name = "Nandha Kishor M" },
+]
+keywords = [
+  "jepa",
+  "world-models",
+  "self-supervised-learning",
+  "causal-reasoning",
+  "robotics",
+  "continual-learning",
+  "hierarchical-planning",
+  "cvar",
+  "multimodal",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "numpy>=1.24",
+  "torch>=2.1",
+  "transformers>=4.40",
+  "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.4"]
+datasets = ["pyarrow>=14.0"]
+
+[project.scripts]
+chjepa = "chjepa.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/NandhaKishorM/chjepa"
+Repository = "https://github.com/NandhaKishorM/chjepa"
+Documentation = "https://github.com/NandhaKishorM/chjepa/blob/main/ARCHITECTURE_AND_BENCHMARKS.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chjepa"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "src/chjepa/**/*.py",
+  "tests/**/*.py",
+  "README.md",
+  "LICENSE",
+  "ARCHITECTURE_AND_BENCHMARKS.md",
+  "pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]

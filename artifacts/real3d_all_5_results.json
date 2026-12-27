@@ -1,0 +1,95 @@
+{
+  "exp1": {
+    "persistence_final_err": 0.2735,
+    "dinov2_h9_final_err": 0.0609,
+    "ramp_accel_understood_pct": 100.0
+  },
+  "exp2": {
+    "tv_dist_lower_better": {
+      "det_jepa": 0.0,
+      "cme_jepa_h9": 0.7427
+    },
+    "mode_recall_pct": {
+      "det_jepa": 100.0,
+      "cme_jepa_h9": 100.0
+    },
+    "brier_lower_better": {
+      "det_jepa": 0.0,
+      "cme_jepa_h9": 0.2121
+    }
+  },
+  "exp3_std": {
+    "episodes": 12,
+    "goal_success_pct": 0.0,
+    "spill_crash_pct": 91.7,
+    "return_mean": -10.78,
+    "step_p50_ms": 11.51
+  },
+  "exp3_occl": {
+    "episodes": 12,
+    "goal_success_pct": 0.0,
+    "spill_crash_pct": 91.7,
+    "return_mean": -11.93,
+    "step_p50_ms": 11.43
+  },
+  "exp4_ood": {
+    "tall_wine_glass": {
+      "H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 80.0,
+        "return_mean": -9.76,
+        "step_p50_ms": 11.44
+      },
+      "H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 66.7,
+        "return_mean": -8.1,
+        "step_p50_ms": 11.45
+      },
+      "shifts": 2
+    },
+    "icy_surface": {
+      "H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 100.0,
+        "return_mean": -15.88,
+        "step_p50_ms": 11.51
+      },
+      "H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 100.0,
+        "return_mean": -7.27,
+        "step_p50_ms": 11.54
+      },
+      "shifts": 3
+    },
+    "double_obstacles": {
+      "H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 70.0,
+        "return_mean": -6.55,
+        "step_p50_ms": 11.52
+      },
+      "H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 0.0,
+        "spill_crash_pct": 50.0,
+        "return_mean": -2.45,
+        "step_p50_ms": 18.57
+      },
+      "shifts": 4
+    }
+  },
+  "exp5_flagship": {
+    "episodes": 6,
+    "goal_success_pct": 0.0,
+    "spill_crash_pct": 0.0,
+    "return_mean": -0.38,
+    "step_p50_ms": 12.07
+  }
+}

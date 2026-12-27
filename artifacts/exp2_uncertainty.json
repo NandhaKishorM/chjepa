@@ -1,0 +1,250 @@
+{
+  "total_variation_dist_lower_better": {
+    "det_jepa": 0.6306,
+    "cme_jepa": 0.6472
+  },
+  "plausible_future_mode_recall_pct": {
+    "det_jepa": 27.8,
+    "cme_jepa": 31.9
+  },
+  "brier_score_lower_better": {
+    "det_jepa": 0.2239,
+    "cme_jepa": 0.2322
+  },
+  "examples": [
+    {
+      "case": 0,
+      "by0": 0.476,
+      "true_dist": {
+        "A_left": 0.0,
+        "B_right": 0.867,
+        "C_stop": 0.133,
+        "D_pass_clean": 0.0
+      },
+      "det_jepa_dist": {
+        "A_left": 1.0,
+        "B_right": 0.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "cme_jepa_dist": {
+        "A_left": 0.0,
+        "B_right": 1.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "modes": [
+        {
+          "mode": 0,
+          "prob": 0.16,
+          "branch": "B_right",
+          "xy": [
+            0.578,
+            0.147
+          ]
+        },
+        {
+          "mode": 1,
+          "prob": 0.186,
+          "branch": "B_right",
+          "xy": [
+            0.617,
+            0.25
+          ]
+        },
+        {
+          "mode": 2,
+          "prob": 0.201,
+          "branch": "B_right",
+          "xy": [
+            0.719,
+            0.275
+          ]
+        },
+        {
+          "mode": 3,
+          "prob": 0.084,
+          "branch": "B_right",
+          "xy": [
+            0.669,
+            0.206
+          ]
+        },
+        {
+          "mode": 4,
+          "prob": 0.213,
+          "branch": "B_right",
+          "xy": [
+            0.629,
+            0.146
+          ]
+        },
+        {
+          "mode": 5,
+          "prob": 0.156,
+          "branch": "B_right",
+          "xy": [
+            0.596,
+            0.201
+          ]
+        }
+      ]
+    },
+    {
+      "case": 2,
+      "by0": 0.508,
+      "true_dist": {
+        "A_left": 0.6,
+        "B_right": 0.0,
+        "C_stop": 0.4,
+        "D_pass_clean": 0.0
+      },
+      "det_jepa_dist": {
+        "A_left": 1.0,
+        "B_right": 0.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "cme_jepa_dist": {
+        "A_left": 0.0,
+        "B_right": 1.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "modes": [
+        {
+          "mode": 0,
+          "prob": 0.165,
+          "branch": "B_right",
+          "xy": [
+            0.591,
+            0.315
+          ]
+        },
+        {
+          "mode": 1,
+          "prob": 0.121,
+          "branch": "B_right",
+          "xy": [
+            0.7,
+            0.341
+          ]
+        },
+        {
+          "mode": 2,
+          "prob": 0.189,
+          "branch": "B_right",
+          "xy": [
+            0.73,
+            0.226
+          ]
+        },
+        {
+          "mode": 3,
+          "prob": 0.136,
+          "branch": "B_right",
+          "xy": [
+            0.785,
+            0.27
+          ]
+        },
+        {
+          "mode": 4,
+          "prob": 0.206,
+          "branch": "B_right",
+          "xy": [
+            0.758,
+            0.25
+          ]
+        },
+        {
+          "mode": 5,
+          "prob": 0.183,
+          "branch": "B_right",
+          "xy": [
+            0.705,
+            0.275
+          ]
+        }
+      ]
+    },
+    {
+      "case": 4,
+      "by0": 0.476,
+      "true_dist": {
+        "A_left": 0.0,
+        "B_right": 0.9,
+        "C_stop": 0.1,
+        "D_pass_clean": 0.0
+      },
+      "det_jepa_dist": {
+        "A_left": 1.0,
+        "B_right": 0.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "cme_jepa_dist": {
+        "A_left": 0.0,
+        "B_right": 1.0,
+        "C_stop": 0.0,
+        "D_pass_clean": 0.0
+      },
+      "modes": [
+        {
+          "mode": 0,
+          "prob": 0.16,
+          "branch": "B_right",
+          "xy": [
+            0.578,
+            0.147
+          ]
+        },
+        {
+          "mode": 1,
+          "prob": 0.186,
+          "branch": "B_right",
+          "xy": [
+            0.617,
+            0.25
+          ]
+        },
+        {
+          "mode": 2,
+          "prob": 0.201,
+          "branch": "B_right",
+          "xy": [
+            0.719,
+            0.275
+          ]
+        },
+        {
+          "mode": 3,
+          "prob": 0.084,
+          "branch": "B_right",
+          "xy": [
+            0.669,
+            0.206
+          ]
+        },
+        {
+          "mode": 4,
+          "prob": 0.213,
+          "branch": "B_right",
+          "xy": [
+            0.629,
+            0.146
+          ]
+        },
+        {
+          "mode": 5,
+          "prob": 0.156,
+          "branch": "B_right",
+          "xy": [
+            0.596,
+            0.201
+          ]
+        }
+      ]
+    }
+  ]
+}

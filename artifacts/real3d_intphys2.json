@@ -1,0 +1,54 @@
+{
+  "zero_shot_debug_to_main": {
+    "Easy": {
+      "pairs": 24,
+      "pixel_diff_acc": 45.8,
+      "stateless_dinov2_acc": 50.0,
+      "ours_occlusion_cme_acc": 75.0
+    },
+    "Medium": {
+      "pairs": 24,
+      "pixel_diff_acc": 50.0,
+      "stateless_dinov2_acc": 58.3,
+      "ours_occlusion_cme_acc": 41.7
+    },
+    "Hard": {
+      "pairs": 24,
+      "pixel_diff_acc": 54.2,
+      "stateless_dinov2_acc": 66.7,
+      "ours_occlusion_cme_acc": 75.0
+    },
+    "OVERALL_MAIN": {
+      "pairs": 72,
+      "pixel_diff_acc": 50.0,
+      "stateless_dinov2_acc": 58.3,
+      "ours_occlusion_cme_acc": 63.9
+    }
+  },
+  "loso_unseen_scene": {
+    "Easy": {
+      "pairs": 24,
+      "pixel_diff_acc": 45.8,
+      "stateless_dinov2_acc": 66.7,
+      "ours_occlusion_cme_acc": 54.2
+    },
+    "Medium": {
+      "pairs": 24,
+      "pixel_diff_acc": 50.0,
+      "stateless_dinov2_acc": 58.3,
+      "ours_occlusion_cme_acc": 50.0
+    },
+    "Hard": {
+      "pairs": 24,
+      "pixel_diff_acc": 54.2,
+      "stateless_dinov2_acc": 66.7,
+      "ours_occlusion_cme_acc": 50.0
+    },
+    "OVERALL_MAIN": {
+      "pairs": 72,
+      "pixel_diff_acc": 50.0,
+      "stateless_dinov2_acc": 63.9,
+      "ours_occlusion_cme_acc": 51.4
+    }
+  }
+}

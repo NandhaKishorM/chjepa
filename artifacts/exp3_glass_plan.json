@@ -1,0 +1,86 @@
+{
+  "standard_transport": {
+    "Random": {
+      "episodes": 20,
+      "goal_success_pct": 5.0,
+      "spill_crash_pct": 70.0,
+      "return_mean": -7.45,
+      "lat_p50_ms": 0.0,
+      "lat_p95_ms": 0.0
+    },
+    "MyopicGreedy": {
+      "episodes": 20,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -20.6,
+      "lat_p50_ms": 0.0,
+      "lat_p95_ms": 0.0
+    },
+    "ModelFree(BC)": {
+      "episodes": 20,
+      "goal_success_pct": 25.0,
+      "spill_crash_pct": 45.0,
+      "return_mean": -4.1,
+      "lat_p50_ms": 1.91,
+      "lat_p95_ms": 2.83
+    },
+    "DetJEPA+CEM(H=10)": {
+      "episodes": 20,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 65.0,
+      "return_mean": -7.42,
+      "lat_p50_ms": 15.04,
+      "lat_p95_ms": 25.35
+    },
+    "CME-JEPA(H9)": {
+      "episodes": 20,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 60.0,
+      "return_mean": -6.98,
+      "lat_p50_ms": 3.52,
+      "lat_p95_ms": 4.94
+    },
+    "CME-JEPA+H10": {
+      "episodes": 20,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 50.0,
+      "return_mean": -3.97,
+      "lat_p50_ms": 6.29,
+      "lat_p95_ms": 11.35
+    }
+  },
+  "bump_recovery": {
+    "ModelFree(BC)": {
+      "episodes": 16,
+      "goal_success_pct": 12.5,
+      "spill_crash_pct": 43.8,
+      "return_mean": -4.38,
+      "lat_p50_ms": 1.79,
+      "lat_p95_ms": 2.85
+    },
+    "DetJEPA+CEM(H=10)": {
+      "episodes": 16,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 68.8,
+      "return_mean": -7.78,
+      "lat_p50_ms": 18.69,
+      "lat_p95_ms": 29.84
+    },
+    "CME-JEPA(H9)": {
+      "episodes": 16,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 68.8,
+      "return_mean": -7.82,
+      "lat_p50_ms": 3.79,
+      "lat_p95_ms": 5.13
+    },
+    "CME-JEPA+H10": {
+      "episodes": 16,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 43.8,
+      "return_mean": -5.49,
+      "lat_p50_ms": 3.71,
+      "lat_p95_ms": 5.4
+    }
+  }
+}

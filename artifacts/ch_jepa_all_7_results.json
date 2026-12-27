@@ -1,0 +1,138 @@
+{
+  "exp1_long_horizon_physics": {
+    "persistence_final_err": 0.3275,
+    "ch_jepa_final_err": 0.1205,
+    "ramp_accel_understood_pct": 100.0
+  },
+  "exp2_multimodal_uncertainty": {
+    "tv_dist_lower_better": {
+      "det_jepa": 0.605,
+      "ch_jepa_cme": 0.3662
+    },
+    "mode_recall_pct": {
+      "det_jepa": 30.0,
+      "ch_jepa_cme": 100.0
+    },
+    "brier_lower_better": {
+      "det_jepa": 0.1789,
+      "ch_jepa_cme": 0.0657
+    }
+  },
+  "exp3_planning_and_3d_occlusion": {
+    "Random": {
+      "episodes": 10,
+      "goal_success_pct": 10.0,
+      "spill_crash_pct": 50.0,
+      "return_mean": -3.33,
+      "planner_p50_ms": 0.05
+    },
+    "MyopicGreedy": {
+      "episodes": 10,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -20.6,
+      "planner_p50_ms": 0.05
+    },
+    "CH_JEPA_H9": {
+      "episodes": 10,
+      "goal_success_pct": 100.0,
+      "spill_crash_pct": 0.0,
+      "return_mean": 2.74,
+      "planner_p50_ms": 13.71
+    },
+    "CH_JEPA_3D_Occlusion": {
+      "episodes": 10,
+      "goal_success_pct": 100.0,
+      "spill_crash_pct": 0.0,
+      "return_mean": 1.72,
+      "planner_p50_ms": 12.9
+    }
+  },
+  "exp4_ood_and_continual_memory": {
+    "tall_wine_glass": {
+      "CH_JEPA_H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 100.0,
+        "spill_crash_pct": 0.0,
+        "return_mean": 2.54,
+        "planner_p50_ms": 13.76
+      },
+      "CH_JEPA_H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 100.0,
+        "spill_crash_pct": 0.0,
+        "return_mean": 2.66,
+        "planner_p50_ms": 13.86
+      },
+      "cusum_shifts": 2
+    },
+    "icy_surface": {
+      "CH_JEPA_H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 20.0,
+        "spill_crash_pct": 80.0,
+        "return_mean": -8.77,
+        "planner_p50_ms": 13.8
+      },
+      "CH_JEPA_H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 83.3,
+        "spill_crash_pct": 16.7,
+        "return_mean": -1.75,
+        "planner_p50_ms": 13.81
+      },
+      "cusum_shifts": 2
+    },
+    "double_obstacles": {
+      "CH_JEPA_H9_0shot": {
+        "episodes": 10,
+        "goal_success_pct": 90.0,
+        "spill_crash_pct": 10.0,
+        "return_mean": 0.89,
+        "planner_p50_ms": 14.06
+      },
+      "CH_JEPA_H10_adapted": {
+        "episodes": 6,
+        "goal_success_pct": 83.3,
+        "spill_crash_pct": 0.0,
+        "return_mean": 0.99,
+        "planner_p50_ms": 14.11
+      },
+      "cusum_shifts": 3
+    },
+    "retention_before_ood": {
+      "episodes": 10,
+      "goal_success_pct": 100.0,
+      "spill_crash_pct": 0.0,
+      "return_mean": 2.83,
+      "planner_p50_ms": 12.37
+    },
+    "retention_after_ood": {
+      "episodes": 10,
+      "goal_success_pct": 90.0,
+      "spill_crash_pct": 10.0,
+      "return_mean": 2.05,
+      "planner_p50_ms": 13.59
+    },
+    "memory_slots": 5,
+    "memory_recalls": 53
+  },
+  "exp5_flagship_autonomous": {
+    "episodes": 6,
+    "goal_success_pct": 66.7,
+    "spill_crash_pct": 33.3,
+    "return_mean": -2.54,
+    "planner_p50_ms": 14.05
+  },
+  "exp6_causal_counterfactuals": {
+    "spurious_lamp_intervention_acc_pct": {
+      "naive_cls_correlational": 50.0,
+      "causal_ch_jepa": 100.0
+    },
+    "counterfactual_do_remove_obstacle_err": 0.0477
+  },
+  "exp7_cross_modal_audio_vision": {
+    "occluded_slosh_vel_mae_vision_only": 0.7872,
+    "occluded_slosh_vel_mae_audio_vision": 0.5942
+  }
+}

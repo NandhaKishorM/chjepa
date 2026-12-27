@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+dist/
+build/
+*.egg-info/
+.tavily_*.json
+artifacts/arm_transitions.npy
+artifacts/*.html
+real3d_data/frames_cache/intphys2_dinov2.npz
+real3d_data/frames_cache/intphys2_dinov2_patches11s.npz

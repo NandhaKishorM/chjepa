@@ -1,0 +1,22 @@
+{
+  "droid100_4step_3d_xyz_mae_meters": {
+    "persistence_baseline": 0.0396,
+    "static_dinov2_jepa": 0.0162,
+    "ours_dinov2_h10_ewrls": 0.0149
+  },
+  "droid100_4step_latent_l2": {
+    "persistence_baseline": 0.2016,
+    "static_dinov2_jepa": 0.1963,
+    "ours_dinov2_h10_ewrls": 0.1987
+  },
+  "droid100_partial_3d_occlusion": {
+    "stateless_dinov2_latent_l2": 0.2926,
+    "ours_occlusion_belief_latent_l2": 0.2171,
+    "stateless_dinov2_xyz_mae_m": 0.0319,
+    "ours_occlusion_belief_xyz_mae_m": 0.0161
+  },
+  "wikimedia_ur5e_lab_robot_occlusion_latent_err": {
+    "stateless_dinov2": 0.7075,
+    "ours_occlusion_belief_filter": 0.4381
+  }
+}

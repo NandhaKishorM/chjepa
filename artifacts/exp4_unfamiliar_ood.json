@@ -1,0 +1,119 @@
+{
+  "tall_wine_glass": {
+    "ModelFree(BC)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 50.0,
+      "return_mean": -4.8,
+      "lat_p50_ms": 1.23,
+      "lat_p95_ms": 1.3
+    },
+    "DetJEPA+CEM": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -13.93,
+      "lat_p50_ms": 11.87,
+      "lat_p95_ms": 14.45
+    },
+    "CME-JEPA(H9-0shot)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 64.3,
+      "return_mean": -7.91,
+      "lat_p50_ms": 4.51,
+      "lat_p95_ms": 6.45
+    },
+    "CME-JEPA+H10": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 78.6,
+      "return_mean": -9.61,
+      "lat_p50_ms": 3.58,
+      "lat_p95_ms": 4.95
+    },
+    "h10_cusum_shifts": 3
+  },
+  "icy_surface": {
+    "ModelFree(BC)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -17.18,
+      "lat_p50_ms": 1.34,
+      "lat_p95_ms": 2.41
+    },
+    "DetJEPA+CEM": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 92.9,
+      "return_mean": -11.36,
+      "lat_p50_ms": 13.34,
+      "lat_p95_ms": 14.47
+    },
+    "CME-JEPA(H9-0shot)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -17.07,
+      "lat_p50_ms": 5.07,
+      "lat_p95_ms": 6.46
+    },
+    "CME-JEPA+H10": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 57.1,
+      "return_mean": -10.8,
+      "lat_p50_ms": 3.38,
+      "lat_p95_ms": 5.04
+    },
+    "h10_cusum_shifts": 4
+  },
+  "unseen_double_obstacles": {
+    "ModelFree(BC)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -10.24,
+      "lat_p50_ms": 2.84,
+      "lat_p95_ms": 3.19
+    },
+    "DetJEPA+CEM": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 57.1,
+      "return_mean": -5.2,
+      "lat_p50_ms": 12.79,
+      "lat_p95_ms": 21.38
+    },
+    "CME-JEPA(H9-0shot)": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 100.0,
+      "return_mean": -14.12,
+      "lat_p50_ms": 4.86,
+      "lat_p95_ms": 5.91
+    },
+    "CME-JEPA+H10": {
+      "episodes": 14,
+      "goal_success_pct": 0.0,
+      "spill_crash_pct": 0.0,
+      "return_mean": -0.01,
+      "lat_p50_ms": 3.6,
+      "lat_p95_ms": 4.98
+    },
+    "h10_cusum_shifts": 6
+  },
+  "retention_standard_after_ood": {
+    "episodes": 14,
+    "goal_success_pct": 0.0,
+    "spill_crash_pct": 0.0,
+    "return_mean": -0.17,
+    "lat_p50_ms": 3.69,
+    "lat_p95_ms": 5.09
+  },
+  "ood_ramp_32deg_green_ball": {
+    "persistence_final_err": 0.3487,
+    "cme_jepa_0shot_final_err": 0.5191
+  }
+}
