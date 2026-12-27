@@ -27,7 +27,7 @@ def test_chjepa_imports_and_core_components() -> None:
         synthesize_arm_audio,
     )
 
-    assert chjepa.__version__ == "0.1.0"
+    assert chjepa.__version__ == "0.1.1"
     assert hasattr(CHJEPADemo, "run_all")
     assert hasattr(PhysicsPredictionDemo, "run")
     assert hasattr(MultimodalUncertaintyDemo, "run")
