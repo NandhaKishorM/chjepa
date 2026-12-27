@@ -419,10 +419,10 @@ def _eval_arm_episodes(ctx: WorldModelContext, agent: HierarchicalH9H10ArmAgent,
         goals.append(int(e.goal_reached)); spills.append(int(e.spilled or e.collided)); rets.append(ep_ret)
     return {
         "episodes": len(cfgs),
-        "goal_success_pct": round(100.0 * float(np.mean(goals)), 1),
-        "spill_crash_pct": round(100.0 * float(np.mean(spills)), 1),
-        "return_mean": round(float(np.mean(rets)), 2),
-        "planner_p50_ms": round(float(np.percentile(lats, 50)), 2),
+        "goal_success_pct": round(100.0 * float(np.mean(goals or [0.0])), 1),
+        "spill_crash_pct": round(100.0 * float(np.mean(spills or [0.0])), 1),
+        "return_mean": round(float(np.mean(rets or [0.0])), 2),
+        "planner_p50_ms": round(float(np.percentile(lats or [0.0], 50)), 2),
     }
 
 
@@ -507,12 +507,13 @@ class OODAdaptationDemo(_BaseDemo):
         ood_ice = [Arm3DConfig(friction_slip=1.65, table_color=(204, 224, 240), obstacles=[(0.50, 0.50, 0.05)]) for _ in range(n_episodes)]
         ood_dbl = [Arm3DConfig(container_shape="wide_bowl", obstacle_color=(158, 62, 112), obstacles=[(0.42, 0.42, 0.052), (0.60, 0.58, 0.052)], goal_xy=(0.84, 0.48)) for _ in range(n_episodes)]
 
-        _eval_arm_episodes(self.ctx, h10, ood_tall[:3], train_online=True, seed_off=200)
-        res_tall = _eval_arm_episodes(self.ctx, h10, ood_tall[3:], train_online=False, seed_off=250)
-        _eval_arm_episodes(self.ctx, h10, ood_ice[:4], train_online=True, seed_off=300)
-        res_ice = _eval_arm_episodes(self.ctx, h10, ood_ice[4:], train_online=False, seed_off=350)
-        _eval_arm_episodes(self.ctx, h10, ood_dbl[:3], train_online=True, seed_off=400)
-        res_dbl = _eval_arm_episodes(self.ctx, h10, ood_dbl[3:], train_online=False, seed_off=450)
+        n_tr = max(2, n_episodes // 2)
+        _eval_arm_episodes(self.ctx, h10, ood_tall[:n_tr], train_online=True, seed_off=200)
+        res_tall = _eval_arm_episodes(self.ctx, h10, ood_tall[n_tr:], train_online=False, seed_off=250)
+        _eval_arm_episodes(self.ctx, h10, ood_ice[:n_tr], train_online=True, seed_off=300)
+        res_ice = _eval_arm_episodes(self.ctx, h10, ood_ice[n_tr:], train_online=False, seed_off=350)
+        _eval_arm_episodes(self.ctx, h10, ood_dbl[:n_tr], train_online=True, seed_off=400)
+        res_dbl = _eval_arm_episodes(self.ctx, h10, ood_dbl[n_tr:], train_online=False, seed_off=450)
         after = _eval_arm_episodes(self.ctx, h10, std_cfgs, train_online=False, seed_off=10)
         return {
             "tall_wine_glass": res_tall,
@@ -572,8 +573,9 @@ class FlagshipWorldModelDemo(_BaseDemo):
             )
             for _ in range(n_episodes)
         ]
-        _eval_arm_episodes(self.ctx, h10, cfgs[:3], train_online=True, bump_at=bump_at, seed_off=500)
-        return _eval_arm_episodes(self.ctx, h10, cfgs[3:], train_online=False, bump_at=bump_at, seed_off=600)
+        n_tr = max(2, n_episodes // 2)
+        _eval_arm_episodes(self.ctx, h10, cfgs[:n_tr], train_online=True, bump_at=bump_at, seed_off=500)
+        return _eval_arm_episodes(self.ctx, h10, cfgs[n_tr:], train_online=False, bump_at=bump_at, seed_off=600)
 
 
 class CHJEPADemo:

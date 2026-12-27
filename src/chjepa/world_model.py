@@ -350,9 +350,10 @@ class VideoPhysicsScorer:
         k = self.horizon_jump
         ek = [float(np.linalg.norm(Z[t + k] - (self.Ak @ Z[t]))) for t in range(max(1, len(Z) - k))] if len(Z) > k else [0.0]
         _, _, surp = self.occ_filter.filter_trajectory(Z, self.A1, np.zeros(len(Z[0])), vis)
-        score = float(np.percentile(ek, 85)) + 0.45 * float(np.percentile(surp, 90))
+        score = 0.55 * float(np.max(surp)) + 0.45 * float(np.percentile(ek, 95))
         return {
             "surprise_score": round(score, 4),
+            "peak_frame_surprise": round(float(np.max(surp)), 4),
             "per_frame_surprise": surp.tolist(),
             "estimated_visibility": vis.tolist(),
         }

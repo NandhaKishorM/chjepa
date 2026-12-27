@@ -2,6 +2,7 @@
 
 **An open-source JEPA (Joint-Embedding Predictive Architecture) implementation for physical prediction, multiple future imagination, safe robot planning, and online adaptation without retraining.**
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/NandhaKishorM/chjepa/blob/main/notebooks/chjepa_colab_quickstart.ipynb)
 [![PyPI](https://img.shields.io/pypi/v/chjepa.svg)](https://pypi.org/project/chjepa/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pyproject.toml)
@@ -11,6 +12,8 @@ A Joint-Embedding Predictive Architecture (JEPA), proposed by Yann LeCun, learns
 ---
 
 ## Install and Quickstart
+
+Run locally or open the T4 GPU quickstart notebook in [Google Colab](https://colab.research.google.com/github/NandhaKishorM/chjepa/blob/main/notebooks/chjepa_colab_quickstart.ipynb):
 
 ```bash
 pip install chjepa

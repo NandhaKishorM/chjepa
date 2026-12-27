@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chjepa"
-version = "0.1.4"
+version = "0.1.5"
 description = "CH-JEPA: Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA World Model with Kernel-CME Uncertainty, Hierarchical CVaR Planning, and Zero-Backprop Continual Adaptation"
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,6 +28,7 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: Apache Software License",
+  "Environment :: GPU :: NVIDIA CUDA",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
@@ -45,6 +46,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "ruff>=0.4"]
 datasets = ["pyarrow>=14.0"]
+cuda = ["torch>=2.1"]
+colab = ["ipython>=8.0"]
 
 [project.scripts]
 chjepa = "chjepa.cli:main"

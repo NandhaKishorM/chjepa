@@ -36,10 +36,16 @@ def load_video_frames_ffmpeg(video_path: str, max_frames: int = 48, fps: int = 8
 class HighResDINOv2Backbone:
     """Frozen `facebook/dinov2-small` 224x224 visual + spatial-motion feature extractor."""
 
-    def __init__(self, device: Optional[str] = None):
+    def __init__(self, device: Optional[str] = None, use_fp16_on_cuda: bool = True):
         if device is None:
-            device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+            if torch.cuda.is_available():
+                device = "cuda"
+            elif torch.backends.mps.is_available():
+                device = "mps"
+            else:
+                device = "cpu"
         self.device = torch.device(device)
+        self.use_fp16_on_cuda = bool(use_fp16_on_cuda)
         self.model = AutoModel.from_pretrained("facebook/dinov2-small").to(self.device)
         self.model.eval()
         self.dim = 768
@@ -57,11 +63,16 @@ class HighResDINOv2Backbone:
         x = (x - _IMAGENET_MEAN) / _IMAGENET_STD
 
         cls_list, patch_list = [], []
+        use_amp = self.use_fp16_on_cuda and (self.device.type == "cuda")
         for s in range(0, T, batch_size):
-            xb = torch.from_numpy(x[s : s + batch_size]).to(self.device)
-            out = self.model(pixel_values=xb).last_hidden_state
-            cls_list.append(out[:, 0].cpu().numpy())
-            patch_list.append(out[:, 1:].cpu().numpy())
+            xb = torch.from_numpy(x[s : s + batch_size]).to(self.device, non_blocking=(self.device.type == "cuda"))
+            if use_amp:
+                with torch.autocast(device_type="cuda", dtype=torch.float16):
+                    out = self.model(pixel_values=xb).last_hidden_state
+            else:
+                out = self.model(pixel_values=xb).last_hidden_state
+            cls_list.append(out[:, 0].float().cpu().numpy())
+            patch_list.append(out[:, 1:].float().cpu().numpy())
         return np.concatenate(cls_list, axis=0).astype(np.float32), np.concatenate(patch_list, axis=0).astype(np.float32)
 
     @staticmethod
