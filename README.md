@@ -195,6 +195,16 @@ chjepa predict-video --train-dir ./clips --input-video ./clip.mp4 --steps 12
 
 ---
 
+## Hardware and Runtime Environment
+
+Every benchmark, 3D video encoding run, and closed-loop planning test was executed locally on a consumer laptop with zero cloud GPU clusters:
+
+- **Machine**: MacBook Air (`Mac17,3`), Apple M5 chip (10-core CPU: 4 Super + 6 Efficiency), 16 GB unified memory
+- **OS & Acceleration**: macOS 26.5.2, PyTorch 2.14.0 with Apple Metal Performance Shaders (MPS) for `dinov2-small` inference + CPU NumPy for planning and online recursive updates
+- **Software**: Python 3.11.16, `transformers` 5.17.0, `numpy` 2.4.6
+
+---
+
 ## References and Citations
 
 1. Yann LeCun (2022). *A Path Towards Autonomous Machine Intelligence*. Version 0.9.2 (June 2022), [OpenReview](https://openreview.net/forum?id=BZ5a1r-kVsf).
