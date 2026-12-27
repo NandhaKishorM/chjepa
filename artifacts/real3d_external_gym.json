@@ -1,0 +1,38 @@
+{
+  "pendulum_v1_continuous": {
+    "pixel_probe_r2_cos_sin_thetadot": [
+      0.999,
+      0.999,
+      0.949
+    ],
+    "std_g10_return": {
+      "random": -958.1,
+      "static_scratch_jepa": -133.6,
+      "ours_scratch_h10": -134.4
+    },
+    "ood_g14_5_m1_35_return": {
+      "random": -1042.9,
+      "static_scratch_jepa": -831.4,
+      "ours_scratch_h10": -474.5
+    }
+  },
+  "cartpole_v1_unstable": {
+    "pixel_probe_r2_x_xdot_th_thdot": [
+      0.994,
+      0.624,
+      0.997,
+      0.712
+    ],
+    "std_g9_8_steps_max200": {
+      "random": 19.5,
+      "static_scratch_jepa": 200.0,
+      "ours_scratch_h10": 200.0
+    },
+    "ood_g22_len0_85_f5_steps_max200": {
+      "random": 34.0,
+      "static_scratch_jepa": 127.2,
+      "ours_scratch_h10": 149.5
+    }
+  },
+  "elapsed_s": 85.1
+}

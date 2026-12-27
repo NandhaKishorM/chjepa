@@ -1,4 +1,4 @@
-"""CH-JEPA: Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA World Model."""
+"""CH-JEPA: Pure From-Scratch Causal-Hierarchical Audio-Visual JEPA World Model."""
 
 from .audio import AudioSpecEncoder
 from .demos import (
@@ -36,15 +36,24 @@ from .sim3d import (
 from .solver import (
     CausalMultimodalRampJEPA,
     HierarchicalH9H10ArmAgent,
+    LatentRegimeSlot,
+    NeuralMDNRampJEPA,
     OnlineEWRLS,
+    PureScratchH9H10Agent,
     RegimeMemorySlot,
-    locate_moving_glass_xy,
-    parse_visual_scene_costmap,
+    ScratchFoveatedSloshEncoder,
+    ScratchKeypointEncoder,
+    ScratchWorldModel,
+    collect_scratch_episodes,
+    extract_scratch_ramp_episode,
+    parse_image_obstacles_and_occluder,
     plan_macro_waypoints,
+    plan_uv_waypoints,
+    train_scratch_world_model,
 )
 from .vision import (
-    HighResDINOv2Backbone,
     OcclusionBeliefFilter,
+    ScratchVideoMotionEncoder,
     extract_invariant_sequence,
     load_video_frames_ffmpeg,
     spatial_invariant_patch_feat,
@@ -56,7 +65,7 @@ from .world_model import (
     load_wav_chunks,
 )
 
-__version__ = "0.1.5"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -65,7 +74,7 @@ __all__ = [
     "ContinualWorldAgent",
     "load_wav_chunks",
     "AudioSpecEncoder",
-    "HighResDINOv2Backbone",
+    "ScratchVideoMotionEncoder",
     "OcclusionBeliefFilter",
     "load_video_frames_ffmpeg",
     "spatial_invariant_patch_feat",
@@ -82,11 +91,20 @@ __all__ = [
     "synthesize_arm_audio",
     "OnlineEWRLS",
     "RegimeMemorySlot",
-    "parse_visual_scene_costmap",
-    "locate_moving_glass_xy",
+    "LatentRegimeSlot",
+    "ScratchKeypointEncoder",
+    "ScratchFoveatedSloshEncoder",
+    "ScratchWorldModel",
+    "collect_scratch_episodes",
+    "train_scratch_world_model",
+    "parse_image_obstacles_and_occluder",
+    "plan_uv_waypoints",
     "plan_macro_waypoints",
-    "CausalMultimodalRampJEPA",
+    "PureScratchH9H10Agent",
     "HierarchicalH9H10ArmAgent",
+    "extract_scratch_ramp_episode",
+    "NeuralMDNRampJEPA",
+    "CausalMultimodalRampJEPA",
     "ConvJEPAEncoder",
     "DeterministicPredictor",
     "MultimodalPredictor",

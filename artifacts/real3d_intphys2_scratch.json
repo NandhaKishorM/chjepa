@@ -1,0 +1,54 @@
+{
+  "zero_shot_debug_to_main": {
+    "Easy": {
+      "pairs": 24,
+      "acc": 58.3
+    },
+    "Medium": {
+      "pairs": 36,
+      "acc": 52.8
+    },
+    "Hard": {
+      "pairs": 36,
+      "acc": 50.0
+    },
+    "Cam=Fixed": {
+      "pairs": 56,
+      "acc": 55.4
+    },
+    "Cam=Moving": {
+      "pairs": 40,
+      "acc": 50.0
+    },
+    "OVERALL": {
+      "pairs": 96,
+      "acc": 53.1
+    }
+  },
+  "loso_unseen_scene": {
+    "Easy": {
+      "pairs": 24,
+      "acc": 54.2
+    },
+    "Medium": {
+      "pairs": 36,
+      "acc": 52.8
+    },
+    "Hard": {
+      "pairs": 36,
+      "acc": 55.6
+    },
+    "Cam=Fixed": {
+      "pairs": 56,
+      "acc": 57.1
+    },
+    "Cam=Moving": {
+      "pairs": 40,
+      "acc": 50.0
+    },
+    "OVERALL": {
+      "pairs": 96,
+      "acc": 54.2
+    }
+  }
+}

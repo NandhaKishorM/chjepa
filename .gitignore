@@ -12,3 +12,9 @@ artifacts/arm_transitions.npy
 artifacts/*.html
 real3d_data/frames_cache/intphys2_dinov2.npz
 real3d_data/frames_cache/intphys2_dinov2_patches11s.npz
+real3d_data/frames_cache/intphys2_ch6_fps8_80.npz
+real3d_data/frames_cache/intphys2_scratch*.npz
+real3d_data/frames_cache/intphys2_spatial_slots.npz
+real3d_data/frames_cache/droid100_scratch.npz
+artifacts/scratch_jepa_96.pt
+artifacts/scratch_jepa_96_h9.pt

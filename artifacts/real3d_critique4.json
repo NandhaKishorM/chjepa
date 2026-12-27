@@ -1,0 +1,47 @@
+{
+  "part_4a_neural_mdn_o1": {
+    "exp1_long_horizon_24step": {
+      "persistence_final_err": 0.3274,
+      "neural_mdn_final_err": 0.0858,
+      "ramp_accel_understood_pct": 100.0
+    },
+    "exp2_multimodal_uncertainty_o1_mdn": {
+      "tv_dist_lower_better": {
+        "det_rollout": 0.615,
+        "neural_mdn_o1": 0.4225
+      },
+      "mode_recall_pct": {
+        "det_rollout": 30.0,
+        "neural_mdn_o1": 100.0
+      },
+      "brier_lower_better": {
+        "det_rollout": 0.1839,
+        "neural_mdn_o1": 0.0852
+      }
+    },
+    "exp6_causal_intervention": {
+      "naive_pixel_cls_acc_pct": 0.0,
+      "causal_ch_jepa_acc_pct": 100.0,
+      "counterfactual_do_no_obs_err": 0.0715
+    },
+    "scaling_complexity_ms_per_rollout": {
+      "neural_mdn_o1_ms": 6.87,
+      "knn_n2k_ms": 3.3,
+      "knn_n200k_ms": 244.76
+    }
+  },
+  "part_4b_3level_180step": {
+    "flat_1level_mpc": {
+      "mean_stages_of_4": 0.0,
+      "full_4stage_success_pct": 0.0,
+      "spill_crash_pct": 0.0,
+      "mean_horizon_steps": 180.0
+    },
+    "ours_3level_180step_hierarchical": {
+      "mean_stages_of_4": 4.0,
+      "full_4stage_success_pct": 100.0,
+      "spill_crash_pct": 0.0,
+      "mean_horizon_steps": 138.0
+    }
+  }
+}

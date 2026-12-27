@@ -1,0 +1,70 @@
+{
+  "effective_rank": 16.07,
+  "total_dim": 34,
+  "linear_probe_r2": [
+    0.986,
+    0.926,
+    0.721,
+    0.507,
+    0.629,
+    0.661
+  ],
+  "tasks": {
+    "standard_3d_table": {
+      "goal_pct": 100.0,
+      "spill_pct": 0.0
+    },
+    "unseen_colors_hue_perm": {
+      "goal_pct": 100.0,
+      "spill_pct": 0.0
+    },
+    "3d_occlusion_barrier": {
+      "goal_pct": 90.0,
+      "spill_pct": 0.0
+    },
+    "ood_tall_glass_adapt": {
+      "goal_pct": 100.0,
+      "spill_pct": 0.0
+    },
+    "ood_tall_glass_eval": {
+      "goal_pct": 83.3,
+      "spill_pct": 0.0
+    },
+    "ood_icy_surface_adapt": {
+      "goal_pct": 100.0,
+      "spill_pct": 0.0
+    },
+    "ood_icy_surface_eval": {
+      "goal_pct": 83.3,
+      "spill_pct": 16.7
+    },
+    "ood_double_obs_adapt": {
+      "goal_pct": 50.0,
+      "spill_pct": 0.0
+    },
+    "ood_double_obs_eval": {
+      "goal_pct": 66.7,
+      "spill_pct": 0.0
+    },
+    "retention_standard_mug": {
+      "goal_pct": 90.0,
+      "spill_pct": 0.0
+    },
+    "exp5_flagship_adapt": {
+      "goal_pct": 50.0,
+      "spill_pct": 25.0
+    },
+    "exp5_flagship_s900": {
+      "goal_pct": 16.7,
+      "spill_pct": 66.7
+    },
+    "exp5_flagship_s1000": {
+      "goal_pct": 33.3,
+      "spill_pct": 50.0
+    },
+    "exp5_flagship_s1100": {
+      "goal_pct": 66.7,
+      "spill_pct": 16.7
+    }
+  }
+}

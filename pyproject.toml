@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chjepa"
-version = "0.1.5"
-description = "CH-JEPA: Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA World Model with Kernel-CME Uncertainty, Hierarchical CVaR Planning, and Zero-Backprop Continual Adaptation"
+version = "0.2.0"
+description = "CH-JEPA: Pure From-Scratch Causal-Hierarchical Audio-Visual JEPA World Model with Neural MDN, Kernel-CME, Hierarchical Planning, and Zero-Backprop Continual Adaptation"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
@@ -39,7 +39,6 @@ classifiers = [
 dependencies = [
   "numpy>=1.24",
   "torch>=2.1",
-  "transformers>=4.40",
   "pillow>=10.0",
 ]
 

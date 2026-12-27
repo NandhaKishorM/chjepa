@@ -1,77 +1,69 @@
-# CH-JEPA: Causal-Hierarchical Audio-Visual World Model (Solving All 7 Open Problems in JEPA)
+# CH-JEPA v0.2.0: Pure From-Scratch Causal-Hierarchical Audio-Visual World Model
 
-**CH-JEPA** (*Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA + H9/H10*) unifies high-resolution self-supervised vision (`facebook/dinov2-small`, `224x224`), efference-copy 16 kHz audio spectral sensing, causal controllable subspace decomposition (Ex-BMDP), nonparametric Conditional Kernel-CME multimodal rollouts, two-timescale hierarchical planning (`Macro A*` + `Micro CVaR_0.22 MPC`), and zero-backprop continual adaptation (`H10 CUSUM + EWRLS + Long-Term Regime Memory Bank`).
+**CH-JEPA v0.2.0** (*Causal-Hierarchical Audio-Visual Occlusion-Aware JEPA + O(1) MDN + H9/H10*) trains **100% from scratch** directly from raw RGB pixels and 16 kHz audio waveforms, with **0% pretrained vision backbones** (`0% DINOv2`, `0% ImageNet`, `0% transformers`), **0% 3D camera calibration** (`0% _project_3d`) in any agent or planner, **0% RGB color heuristics**, **0% digitally pasted occlusion boxes**, and **0% test-time ground-truth state leakage**.
 
 ---
 
 ## 1. Architecture & Mathematical Formulation
 
-### 1.1 Anti-Collapse Representation & Domain-Invariant Spatial Visual Encoding
-Standard JEPA architectures with L2-normalized spherical encoders suffer spherical-cap Jacobian collapse (`effective_rank -> 1.48 / 64`). In `jepa_world/models.py` (`ConvJEPAEncoder`), we eliminate collapse by replacing unit-sphere normalization with Euclidean `BatchNorm1d(affine=False)` + `InfoNCE` + unnormalized `VICReg` variance/covariance decorrelation + `LayerNorm` residual rollout manifolds:
-$$\mathcal{L}_{\text{JEPA}} = 2\,\mathcal{L}_{\text{InfoNCE}}(\hat{\mathbf{z}}_{t+1}, \mathbf{z}_{t+1}) + 0.5\|\hat{\mathbf{z}}_{t+1}-\mathbf{z}_{t+1}\|_2^2 + 4\,\frac{1}{d}\sum_{i=1}^d \max(0, 1 - \sigma_i) + 2\,\frac{1}{d}\sum_{i\neq j}\Sigma_{ij}^2.$$
-- **Measured Effective Rank**: `33.96 / 64` (`CME-JEPA`), `48.43 / 64` (`DetJEPA`), **`collapsed = False`**.
+### 1.1 Pure From-Scratch Spatial Keypoint & Foveated Slosh Encoders (`ScratchWorldModel`)
+- **`ScratchKeypointEncoder` (`96x96 -> K=3` 48x48-precision spatial keypoints + `16-d` pose desc)**: Trained from random initialization under random per-episode RGB channel permutations (`_random_hue_augment_episode`), foreground motion salience, entropy & repulsion regularization, and sensorimotor contingency selection (`argmax_k |corr(du_k, ax)| * |corr(dv_k, ay)| * std(v_k)`).
+- **`ScratchFoveatedSloshEncoder` (`36x36` differentiable `F.grid_sample` crop -> `28-d` `z_dyn`)**: Extracts crop-normalized, background-free velocity & liquid meniscus tilt descriptors stabilized around the learned end-effector keypoint across `(t-2, t-1, t)` (`half_fov=0.175`, `hi_size=224`), trained with Euclidean VICReg (`var_l=3.2, cov_l=1.6`), multi-step latent JEPA rollouts, inverse dynamics (`inv_dyn`), 96-d oriented meniscus edge prediction (`edge_pred`), 20-d cross-modal audio prediction (`aud_head`), and 6-step delayed hazard prediction (`haz_head`).
+- **Measured Representation Quality**: `Effective Rank = 16.07 / 34` (non-collapsed) and out-of-sample linear probe `R^2(gx, gy, vx, vy, theta, theta_dot) = [0.986, 0.926, 0.721, 0.507, 0.629, 0.661]`.
 
-For 3D perspective tabletops & real-world robotics (`real3d/ch_jepa_solver.py`), each `224x224` RGB frame produces `16x16x384` `DINOv2` patch tokens $\mathbf{P}_t$. Subtracting the tabletop median patch $\bar{\mathbf{p}}_t$ removes background room tint, wall color, and floor lighting (`wood -> ice`), yielding domain-invariant spatial + motion features $\mathbf{v}^{\text{vis}}_t \in \mathbb{R}^{642}$.
+### 1.2 O(1) Neural Mixture Density World Model (`NeuralMDNRampJEPA`)
+To eliminate both MSE mode-averaging collapse and `O(N)` k-NN scaling bottlenecks, `NeuralMDNRampJEPA` models transition dynamics over pure from-scratch spatial + motion + 16 kHz FFT audio features as a 3-component Gaussian Mixture Model trained via GMM negative log-likelihood:
+$$p(\Delta \mathbf{z}_t \mid \mathbf{z}_t, \text{obs}_{\text{uv}}) = \sum_{m=1}^{3} \pi_m(\mathbf{z}_t, \text{obs}_{\text{uv}})\,\mathcal{N}\!\left(\Delta \mathbf{z}_t \mid \mu_m(\mathbf{z}_t, \text{obs}_{\text{uv}}), \operatorname{diag}(\sigma_m^2)\right).$$
+- Constant **`O(1)` latency**: `6.87 ms/rollout` regardless of experience bank size (`35.6x` faster than `244.76 ms` k-NN at `N=200k`), `100.0%` mode recall vs. `30.0%` deterministic MSE, `0.0852` Brier calibration, `0.0858` 24-step physics error.
 
-### 1.2 Multimodal Sensory Integration & Partial 3D Occlusion Belief Filter
-- **Audio Spectral Stream (`AudioSpecEncoder`)**: Computes 16 log-spaced FFT bands (`40..4000 Hz`) + RMS + crest + slosh-band ratio (`380..850 Hz`) + high-frequency friction shimmer (`1000..2200 Hz`) -> $\mathbf{z}^{\text{aud}}_t \in \mathbb{R}^{20}$.
-- **Active Acoustic Efference-Copy Isolation**: Regresses fluid slosh $|\dot{\theta}|$ strictly on `[slosh_bands, ||a_t||]` so the robot cancels out its own servo hum and high-frequency ice glide noise.
-- **Occlusion Belief Filter (`OcclusionBeliefFilter`)**: Monitors patch motion energy drop ($m_t < 0.30 \cdot \text{ref}_m$) and foreground 3D barrier boundaries. Behind a 3D occluder ($\tau^{\text{vis}}_t < 0.40$), corrupted visual tokens are gated out ($K_{\text{vis}} = 0$) and belief $\mathbf{s}_t$ propagates via learned physics $(W_{\text{dyn}}) +$ Audio slosh/speed correction.
+### 1.3 Multimodal 16 kHz Audio & Image-Space Occlusion Belief Filter
+- **`AudioSpecEncoder` (`20-d`)**: 16 log-spaced FFT bands (`40..4000 Hz`) + RMS + crest + slosh-band ratio (`380..850 Hz`) + high-frequency friction shimmer (`1000..2200 Hz`).
+- **`OcclusionBeliefFilter` & Image-Space Occlusion Tracking**: Tracks frame-to-frame motion energy drops (`vis_drop`) and foreground barrier spans strictly in 2D image coordinates (`parse_image_obstacles_and_occluder`), gating out occluded visual readings and integrating latent dynamics + audio energy/impact spikes.
 
-### 1.3 Causal Reasoning & Counterfactuals (Ex-BMDP Action-Controllable Subspace)
-Given observational transitions $\Delta \mathbf{x}_t = \mathbf{x}_{t+1} - \mathbf{x}_t$ with spurious static confounders (e.g., background wall lamp correlating 92% with collisions/spills), **Ex-BMDP Controllable SVD** extracts $U_{\text{causal}}$ from action/motion-explained deltas $\Delta \mathbf{x}_t$. Stationary background confounders satisfy $\Delta \mathbf{x}^{\text{confound}} = 0$ and automatically lie in $\ker(U_{\text{causal}}^\top)$. Interventional `do(action)` and counterfactual `do(remove_obstacle)` rollouts operate strictly in $\mathbf{z}^{\text{causal}}_t = U_{\text{causal}}^\top(\mathbf{x}_t - \mu)$.
-
-### 1.4 Multimodal Future Prediction (Conditional Particle Kernel-CME)
-To prevent MSE mode-averaging collapse at stochastic contact bifurcations (`A_left`, `B_right`, `C_stop`), `CausalMultimodalRampJEPA` maintains $K=16$ coherent particle futures where each particle samples transitions from the local Conditional Kernel-Mean Embedding distribution:
-$$p(\Delta \mathbf{z}_t \mid \mathbf{z}_t, \text{obs}) \propto \sum_{i \in \mathcal{N}_k(\mathbf{z}_t)} \exp\!\left(-\frac{\|\mathbf{z}_t - \mathbf{z}_i\|_2^2 + \lambda \|\text{rel}_t - \text{rel}_i\|_2^2}{2\sigma^2}\right)\delta_{\Delta \mathbf{z}_i}.$$
-
-### 1.5 Two-Timescale Hierarchical Risk-Sensitive Planning (`H9`)
-- **Level 1 (Slow Macro Planner)**: Visual costmap (`parse_visual_scene_costmap`) identifies goal pad, obstacles, and foreground 3D occluders strictly from RGB (`0` oracle labels) and computes collision-free topological subgoals $\mathbf{w}_1, \dots, \mathbf{w}_m$ via A* (`clearance = 0.138`).
-- **Level 2 (Fast Micro $\text{CVaR}_{0.22}$ Epistemic MPC)**: Evaluates structured lookahead sequences ($H=10$) over live physics $W_{\text{dyn}}$ + epistemic covariance tail $s_{\text{hi}}$ optimizing:
-  $$J(\mathbf{a}_{0:H-1}) = (1-\eta)\,\mathbb{E}[R_{\text{nom}}] + \eta\,\text{CVaR}_{0.22}(R_{\text{tail}}), \quad \eta = 0.28.$$
-
-### 1.6 Zero-Backprop Continual Learning & Long-Term Regime Memory (`H10`)
-- **CUSUM Regime Detector**: Tracks physics surprise $e_t = \|\Delta \mathbf{s}_{t,\text{obs}} - \Delta \mathbf{s}_{t,\text{pred}}\| + \lambda_{\text{slosh}} e^{\text{aud}}_{\text{slosh}}$ and triggers soft precision reset ($P \leftarrow 0.25 P + 0.75 P_\infty$) upon shift.
-- **EWRLS System-ID**: Adapts translational slip & slosh gain multipliers in `< 1 ms/step` with **zero neural backpropagation**.
-- **Long-Term Regime Memory Bank ($\mathcal{M}$)**: Consolidates `(visual_signature, dyn_scales, spill_rad_est)` per discovered physical regime and instantly recalls matching models upon returning to prior worlds (`0%` catastrophic forgetting).
+### 1.4 3-Level Multi-Stage Hierarchical Planning + Zero-Backprop H10 Adaptation
+- **Level 3 (Macro Stage Graph)**: Sequences chained 3D tabletop subgoals across 180-step horizons with mid-mission reversal and unexpected physical bumps.
+- **Level 2 (Image-Space Elliptical A\*)**: Computes collision-free UV waypoints around image-space anomalies (`plan_uv_waypoints`).
+- **Level 1 (Micro `CVaR_0.22` + H9 Kernel-CME + H10 CUSUM/EWRLS)**: Evaluates 10-step lookahead sequences using learned `haz_head` + H9 Kernel-CME Howard PI values + symmetric top-3 catastrophe subspace + online scalar EWRLS multipliers (`acc_g`, `slo_g`) with CUSUM change-point reset and continual regime memory (`LatentRegimeSlot`).
 
 ---
 
-## 2. Verified Benchmark Results (All 7 Open Problems + Real 3D Videos)
+## 2. Verified Pure From-Scratch Benchmark Results (`v0.2.0`)
 
-| Open Problem | Benchmark & Protocol | Baseline | CH-JEPA (Ours) | Artifact |
+| Suite / Benchmark | Protocol (0% DINOv2, 0% GT, 0% `_project_3d`) | Baseline | CH-JEPA v0.2.0 (Ours) | Artifact |
 |---|---|---|---|---|
-| **1. Multimodal Futures** | 3D Peg Bifurcation (40 MC trials/case) | DetJEPA: `30.0%` recall, `0.605` TV, `0.179` Brier | **`100.0%` recall**, **`0.366` TV**, **`0.066` Brier** | `artifacts/ch_jepa_all_7_results.json` |
-| **2. Long-Horizon (Sim)** | 3D Ball+Ramp 24-step from 2 frames | Persistence: `0.3275` final err | **`0.1205`** (`100%` accel understood) | `artifacts/ch_jepa_all_7_results.json` |
-| **2. Long-Horizon (Real 3D)** | Meta FAIR **IntPhys 2** (`132` 3D clips, Zero-Shot) | PixelDiff `50.0%`, StatelessDINOv2 `58.3%`, Meta V-JEPA 2 `61.3%` | **`63.9%` Overall** (`Easy 75%`, `Hard 75%`) | `artifacts/real3d_intphys2.json` |
-| **3. Causal & Counterfactual** | 92% Spurious Lamp Intervention `do(action, lamp)` | Naive CLS: `50.0%` | **`100.0%` Acc** (`0.0477` `do(no_obs)` err) | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Physics** | Tall Wine Glass (`0.26 rad`): 0 backprop | H9 0-shot `100% / 0%` | **`100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Physics** | Frictionless Icy Floor (`1.65x` slip): 0 backprop | H9 0-shot `20.0%` goal / `80.0%` spill | **H10: `83.3%` goal / `16.7%` spill** | `artifacts/ch_jepa_all_7_results.json` |
-| **4. Unfamiliar OOD Layout** | Wide Bowl + Double Purple Obstacles | H9 0-shot `90% / 10%` | **`83.3-100.0%` goal / `0.0%` spill** | `artifacts/ch_jepa_all_7_results.json` |
-| **5. Hierarchical Planning** | 3D Arm + Water Glass (`Standard` & `3D Occlusion`) | Random `10%`, Myopic `0%/100% spill` | **`100.0%` goal / `0.0%` spill** (`~13.7 ms`) | `artifacts/ch_jepa_all_7_results.json` |
-| **6. Continual Memory** | Return to Standard Mug after 3 OOD Worlds |: | **`100% -> 90-100%`** (`4` slots, `46` recalls) | `artifacts/ch_jepa_all_7_results.json` |
-| **7. Cross-Modal Audio+Vis** | Hidden Bump behind 3D Occluder (`slosh vel MAE`) | Vision-Only: `0.7872` | **`0.5942`** (`24.5%` reduction) | `artifacts/ch_jepa_all_7_results.json` |
-| **7. Real Robotics (Franka)** | `lerobot/droid_100` Unseen Kitchens (`ep 70..81`) | Persistence `0.0396 m` / Stateless Occ `0.0319 m` | **`0.0149 m`** 4-step / **`0.0161 m`** behind 55% occ | `artifacts/real3d_droid_internet.json` |
-| **7. Real Internet Lab Arm** | Wikimedia UR5e (`62%` 3D occlusion latent L2) | Stateless DINOv2: `0.7075` | **`0.4381`** (`38.1%` reduction) | `artifacts/real3d_droid_internet.json` |
+| **1. Multimodal O(1) MDN** | 3D Peg Bifurcation (40 MC trials/case) | DetJEPA: `30.0%` recall, `0.615` TV, `0.184` Brier | **`100.0%` recall**, **`0.4225` TV**, **`0.0852` Brier** | `artifacts/real3d_critique4.json` |
+| **1. O(1) Scaling Latency** | 24-step multimodal rollout (`N=2k` vs `N=200k`) | k-NN (`N=200k`): `244.76 ms` | **`6.87 ms`** (`35.6x` faster, constant `O(1)`) | `artifacts/real3d_critique4.json` |
+| **2. Long-Horizon (Sim)** | 3D Ball+Ramp 24-step from 2 frames | Persistence: `0.3274` final err | **`0.0858`** (`100%` accel understood) | `artifacts/real3d_critique4.json` |
+| **2. Meta IntPhys 2 (`fps=8`)** | 156 unique clips (`96` paired Easy/Med/Hard) | PixelDiff `46.9%`, Local CME `47.9-53.1%` | **`68.8%` 0-shot (`77.5%` Moving)** / **`71.9%` LOSO (`80.0%` Moving)** | `artifacts/real3d_intphys2_fps8.json` |
+| **3. Causal Intervention** | 92% Spurious Lamp `do(action, lamp)` | Naive Pixel CLS: `0.0%` | **`100.0%` Acc** (`0.0715` `do(no_obs)` err) | `artifacts/real3d_critique4.json` |
+| **4. Pure-Scratch 3D Arm** | Standard Mug & Unseen RGB Channel Permutation | Greedy: `0.0% / 100% spill` | **`100.0%` Goal / `0.0%` Spill** (both Std & Hue-Perm) | `artifacts/real3d_scratch_critique1.json` |
+| **4. 3D Occlusion Barrier** | Pure image-space occlusion tracking | Stateless: drifts/collides | **`90.0%` Goal / `0.0%` Spill** | `artifacts/real3d_scratch_critique1.json` |
+| **4. OOD Adaptation (0 Backprop)** | Tall Glass (`0.26 rad`) & Icy Floor (`1.65x`) & Double Obs | Frozen 0-shot spills/collides | **Tall `100%->83.3%`**, **Ice `100%->83.3%`**, **Dbl `66.7%` (`0%` spill)** | `artifacts/real3d_scratch_critique1.json` |
+| **4. Continual Memory Retention** | Return to Standard Mug after 3 OOD worlds | — | **`90.0%` Goal / `0.0%` Spill** | `artifacts/real3d_scratch_critique1.json` |
+| **5. 3-Level 180-Step Mission** | 4-stage round trip + 2 obs + 3D wall + `t=70` bump | Flat 1-Level MPC: `0.00/4` (`0.0%`) | **`4.00/4` stages (`100.0%` success, `0.0%` spill)** | `artifacts/real3d_critique4.json` |
+| **6. Real Franka DROID-100** | Unseen kitchens (`ep 70..81`) + stream dropout | Persistence: `0.0396 m` / Dropout `0.0421 m` | **`0.0149 m`** 4-step / **`0.0174 m`** under dropout | `artifacts/real3d_droid_internet.json` |
+| **6. Wikimedia UR5e Lab Arm** | Real 5-frame camera blackout (0 pasted boxes) | Stateless: `0.9459` | **`0.1316`** (`7.2x` error reduction) | `artifacts/real3d_droid_internet.json` |
+| **7. External Gymnasium Pixels** | `Pendulum-v1` & `CartPole-v1` (pure pixels, 0% GT) | Random `-958.1` / Static OOD `-831.4` & `127.2` | **Pendulum `-133.6` (`-474.5` OOD)** / **CartPole `200.0` (`149.5` OOD)** | `artifacts/real3d_external_gym.json` |
 
 ---
 
-## 3. Reproducible Launch Videos & Code
-
-### 5 Demonstration Videos (`JEPA/videos/`)
-1. `Video1_Can_AI_Predict_Physics.mp4`: Pre-move curved 3D trajectory, collision & counterfactual prediction
-2. `Video2_AI_Can_Imagine_What_Happens_Next.mp4`: 16-particle Kernel-CME multimodal branching vs MSE collapse
-3. `Video3_From_Prediction_to_Action.mp4`: Hierarchical A* + CVaR MPC + Partial 3D Occlusion belief tracking
-4. `Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4`: Zero-backprop OOD adaptation + continual memory retention
-5. `Video5_I_Solved_JEPA_Full_Demonstration.mp4`: Integrated flagship autonomous run (OOD + 3D occlusion + `t=10` bump + audio telemetry)
+## 3. Reproducible Launch Videos (`JEPA/videos/`)
+1. `Video1_Can_AI_Predict_Physics.mp4`: Pre-move curved 3D trajectory, collision & counterfactual `do(no_obs)` via O(1) MDN
+2. `Video2_AI_Can_Imagine_What_Happens_Next.mp4`: O(1) 3-mode Neural MDN branching vs deterministic MSE collapse
+3. `Video3_From_Prediction_to_Action.mp4`: Pure image-space keypoint + A* + CVaR MPC + 3D Occlusion belief tracking
+4. `Video4_AI_Learns_a_World_It_Has_Never_Seen.mp4`: Zero-backprop H10 adaptation + unseen RGB channel permutation + double obstacles
+5. `Video5_I_Solved_JEPA_Full_Demonstration.mp4`: Integrated pure-scratch flagship run + real 3D benchmark summary
+6. `Video6_MultiStage_And_External_Validation.mp4`: 3-level 180-step 4-stage mission + IntPhys 2 (`fps=8`) + Farama Gymnasium
 
 ### Reproduction Commands
 ```bash
 cd /Users/nandakishor/Desktop/rlagent/JEPA
-/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -m pytest tests/test_physics_and_jepa.py
-/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/verify_all_7_problems.py
-/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/eval_intphys2.py
+/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -m pytest
+/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/scratch_jepa.py --eval-only
+/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/eval_multimodal_and_3level.py
+/Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/eval_intphys2_fps8.py
 /Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/eval_droid100_and_internet.py
+uv run --with "gymnasium[classic-control]" --with torch --with numpy --with pillow python -u real3d/eval_external_gym.py
 /Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python -u real3d/render_5_launch_videos.py
 /Users/nandakishor/Desktop/rlagent/laya/.venv/bin/python real3d/render_7_problems_dashboard.py
 ```

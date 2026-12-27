@@ -1,0 +1,78 @@
+{
+  "zero_shot_debug_to_main": {
+    "Easy": {
+      "pairs": 24,
+      "pixel_diff": 50.0,
+      "local_fps8_cme": 45.8,
+      "ours_full": 75.0
+    },
+    "Medium": {
+      "pairs": 36,
+      "pixel_diff": 50.0,
+      "local_fps8_cme": 61.1,
+      "ours_full": 75.0
+    },
+    "Hard": {
+      "pairs": 36,
+      "pixel_diff": 41.7,
+      "local_fps8_cme": 50.0,
+      "ours_full": 58.3
+    },
+    "Cam=Fixed": {
+      "pairs": 56,
+      "pixel_diff": 51.8,
+      "local_fps8_cme": 57.1,
+      "ours_full": 62.5
+    },
+    "Cam=Moving": {
+      "pairs": 40,
+      "pixel_diff": 40.0,
+      "local_fps8_cme": 47.5,
+      "ours_full": 77.5
+    },
+    "OVERALL": {
+      "pairs": 96,
+      "pixel_diff": 46.9,
+      "local_fps8_cme": 53.1,
+      "ours_full": 68.8
+    }
+  },
+  "loso_unseen_scene": {
+    "Easy": {
+      "pairs": 24,
+      "pixel_diff": 50.0,
+      "local_fps8_cme": 50.0,
+      "ours_full": 70.8
+    },
+    "Medium": {
+      "pairs": 36,
+      "pixel_diff": 50.0,
+      "local_fps8_cme": 41.7,
+      "ours_full": 75.0
+    },
+    "Hard": {
+      "pairs": 36,
+      "pixel_diff": 41.7,
+      "local_fps8_cme": 52.8,
+      "ours_full": 69.4
+    },
+    "Cam=Fixed": {
+      "pairs": 56,
+      "pixel_diff": 51.8,
+      "local_fps8_cme": 50.0,
+      "ours_full": 66.1
+    },
+    "Cam=Moving": {
+      "pairs": 40,
+      "pixel_diff": 40.0,
+      "local_fps8_cme": 45.0,
+      "ours_full": 80.0
+    },
+    "OVERALL": {
+      "pairs": 96,
+      "pixel_diff": 46.9,
+      "local_fps8_cme": 47.9,
+      "ours_full": 71.9
+    }
+  }
+}

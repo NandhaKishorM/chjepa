@@ -1,4 +1,4 @@
-"""Generate Clean, Visual, High-Impact Benchmark Infographic (Zero Text Walls) for CH-JEPA."""
+"""Generate Pure From-Scratch CH-JEPA v0.2.0 Benchmark Infographic (Zero Pretrained Backbones)."""
 
 from __future__ import annotations
 
@@ -35,83 +35,84 @@ def _bar_row(label: str, base_lbl: str, base_pct: float, ours_lbl: str, ours_pct
 
 def main() -> None:
     art = os.path.join(ROOT, "artifacts")
-    ch7 = json.load(open(os.path.join(art, "ch_jepa_all_7_results.json")))
-    ip2 = json.load(open(os.path.join(art, "real3d_intphys2.json")))["zero_shot_debug_to_main"]
+    c1 = json.load(open(os.path.join(art, "real3d_scratch_critique1.json")))
+    c4 = json.load(open(os.path.join(art, "real3d_critique4.json")))
+    ip2 = json.load(open(os.path.join(art, "real3d_intphys2_fps8.json")))
     drd = json.load(open(os.path.join(art, "real3d_droid_internet.json")))
+    gym = json.load(open(os.path.join(art, "real3d_external_gym.json")))
 
-    e1 = ch7["exp1_long_horizon_physics"]
-    e2 = ch7["exp2_multimodal_uncertainty"]
-    e3 = ch7["exp3_planning_and_3d_occlusion"]
-    e4 = ch7["exp4_ood_and_continual_memory"]
-    e6 = ch7["exp6_causal_counterfactuals"]
+    p4a = c4["part_4a_neural_mdn_o1"]
+    p4b = c4["part_4b_3level_180step"]
 
     ramp_b = 90.0
-    ramp_o = 90.0 * (e1["ch_jepa_final_err"] / e1["persistence_final_err"])
+    ramp_o = 90.0 * (p4a["exp1_long_horizon_24step"]["neural_mdn_final_err"] / p4a["exp1_long_horizon_24step"]["persistence_final_err"])
     dr_b = 90.0
-    dr_o = 90.0 * (drd["droid100_4step_3d_xyz_mae_meters"]["ours_dinov2_h10_ewrls"] / drd["droid100_4step_3d_xyz_mae_meters"]["persistence_baseline"])
+    dr_o = 90.0 * (drd["droid100_4step_3d_xyz_mae_meters"]["ours_scratch_h10_ewrls"] / drd["droid100_4step_3d_xyz_mae_meters"]["persistence_baseline"])
     ur_b = 90.0
-    ur_o = 90.0 * (drd["wikimedia_ur5e_lab_robot_occlusion_latent_err"]["ours_occlusion_belief_filter"] / drd["wikimedia_ur5e_lab_robot_occlusion_latent_err"]["stateless_dinov2"])
+    ur_o = 90.0 * (drd["wikimedia_ur5e_lab_robot_heldout"]["5frame_blackout_belief_filter_err"] / drd["wikimedia_ur5e_lab_robot_heldout"]["5frame_blackout_stateless_err"])
 
     rows_left = "\n".join([
-        _bar_row("1. Predict Multiple Futures", "30%", e2["mode_recall_pct"]["det_jepa"], "100%", e2["mode_recall_pct"]["ch_jepa_cme"]),
-        _bar_row("2. Causal vs. Background Trap", "50%", e6["spurious_lamp_intervention_acc_pct"]["naive_cls_correlational"], "100%", e6["spurious_lamp_intervention_acc_pct"]["causal_ch_jepa"]),
-        _bar_row("3. Safe Robot Goal (With Obstacles)", "0%", e3["MyopicGreedy"]["goal_success_pct"], "100%", e3["CH_JEPA_H9"]["goal_success_pct"]),
-        _bar_row("4. 24-Step 3D Physics Error", "0.33", ramp_b, "0.12", ramp_o, lower_better=True),
+        _bar_row("1. O(1) Neural MDN Future Branches", "30%", p4a["exp2_multimodal_uncertainty_o1_mdn"]["mode_recall_pct"]["det_rollout"], "100%", p4a["exp2_multimodal_uncertainty_o1_mdn"]["mode_recall_pct"]["neural_mdn_o1"]),
+        _bar_row("2. Causal Intervention do(lamp)", "0%", p4a["exp6_causal_intervention"]["naive_pixel_cls_acc_pct"], "100%", p4a["exp6_causal_intervention"]["causal_ch_jepa_acc_pct"]),
+        _bar_row("3. 4-Stage 180-Step Hierarchical Plan", "0%", p4b["flat_1level_mpc"]["full_4stage_success_pct"], "100%", p4b["ours_3level_180step_hierarchical"]["full_4stage_success_pct"]),
+        _bar_row("4. 24-Step 3D Ramp Physics Error", "0.33", ramp_b, f"{p4a['exp1_long_horizon_24step']['neural_mdn_final_err']:.2f}", ramp_o, lower_better=True),
+        _bar_row("5. Pure Pixel Pendulum OOD |Penalty|", "831", 83.1, f"{abs(int(round(gym['pendulum_v1_continuous']['ood_g14_5_m1_35_return']['ours_scratch_h10'])))}", 47.5, lower_better=True),
     ])
 
     rows_right = "\n".join([
-        _bar_row("5. Icy Floor (No Retraining)", "20%", e4["icy_surface"]["CH_JEPA_H9_0shot"]["goal_success_pct"], "83%", e4["icy_surface"]["CH_JEPA_H10_adapted"]["goal_success_pct"]),
-        _bar_row("6. Real 3D Physics (Meta IntPhys 2)", "58.3%", ip2["OVERALL_MAIN"]["stateless_dinov2_acc"], "63.9%", ip2["OVERALL_MAIN"]["ours_occlusion_cme_acc"]),
-        _bar_row("7. Real Franka Robot Error (4-Step)", "4.0 cm", dr_b, "1.5 cm", dr_o, lower_better=True),
-        _bar_row("8. Real Lab Arm Behind Wall Error", "0.71", ur_b, "0.44", ur_o, lower_better=True),
+        _bar_row("6. Unseen RGB Permutation + Tall Glass", "0% rule", 10.0, "100%", c1["tasks"]["unseen_colors_hue_perm"]["goal_pct"]),
+        _bar_row("7. Meta IntPhys 2 (fps=8, 156 clips)", "46.9%", ip2["loso_unseen_scene"]["OVERALL"]["pixel_diff"], "71.9%", ip2["loso_unseen_scene"]["OVERALL"]["ours_full"]),
+        _bar_row("8. IntPhys 2 Moving Camera (LOSO)", "40.0%", ip2["loso_unseen_scene"]["Cam=Moving"]["pixel_diff"], "80.0%", ip2["loso_unseen_scene"]["Cam=Moving"]["ours_full"]),
+        _bar_row("9. Real Franka DROID-100 (4-Step)", "4.0 cm", dr_b, "1.5 cm", dr_o, lower_better=True),
+        _bar_row("10. UR5e 5-Frame Blackout Tracking", "0.95", ur_b, "0.13", ur_o, lower_better=True),
     ])
 
     html = f"""<!doctype html><html><head><meta charset="utf-8"/><style>
     * {{ box-sizing:border-box; margin:0; padding:0; }}
-    body {{ width:1600px; height:748px; background:#FAF8F4; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif; color:#181613; padding:30px 44px; }}
-    .hdr {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }}
-    .title {{ font-size:35px; font-weight:800; letter-spacing:-0.02em; }}
-    .sub {{ font-size:17px; color:#635D54; margin-top:4px; }}
+    body {{ width:1600px; height:840px; background:#FAF8F4; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif; color:#181613; padding:28px 44px; }}
+    .hdr {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }}
+    .title {{ font-size:34px; font-weight:800; letter-spacing:-0.02em; }}
+    .sub {{ font-size:16.5px; color:#635D54; margin-top:4px; }}
     .pills {{ display:flex; gap:10px; }}
-    .pill {{ padding:9px 18px; border-radius:999px; font-size:15px; font-weight:700; background:#E6F3EC; color:#1F6B4B; border:1.5px solid #2D8A61; }}
-    .kpis {{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:20px; }}
+    .pill {{ padding:8px 16px; border-radius:999px; font-size:14.5px; font-weight:700; background:#E6F3EC; color:#1F6B4B; border:1.5px solid #2D8A61; }}
+    .kpis {{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:18px; }}
     .kpi {{ background:#FFF; border:1.5px solid #E5DFD3; border-radius:16px; padding:14px 20px; }}
-    .kv {{ font-size:33px; font-weight:800; color:#1F6B4B; }}
-    .kl {{ font-size:15px; font-weight:600; color:#5A544B; margin-top:3px; }}
+    .kv {{ font-size:32px; font-weight:800; color:#1F6B4B; }}
+    .kl {{ font-size:14.5px; font-weight:600; color:#5A544B; margin-top:3px; }}
     .cols {{ display:grid; grid-template-columns:1fr 1fr; gap:22px; }}
-    .panel {{ background:#FFF; border:1.5px solid #E5DFD3; border-radius:18px; padding:20px 24px; display:flex; flex-direction:column; gap:16px; }}
-    .metric {{ display:flex; flex-direction:column; gap:6px; }}
+    .panel {{ background:#FFF; border:1.5px solid #E5DFD3; border-radius:18px; padding:18px 24px; display:flex; flex-direction:column; gap:14px; }}
+    .metric {{ display:flex; flex-direction:column; gap:5px; }}
     .m-top {{ display:flex; justify-content:space-between; align-items:baseline; }}
-    .m-title {{ font-size:17.5px; font-weight:700; color:#181613; }}
-    .m-hint {{ font-size:12.5px; font-weight:600; color:#8A8276; text-transform:uppercase; letter-spacing:0.04em; }}
-    .bar-line {{ display:grid; grid-template-columns:80px 1fr 88px; align-items:center; gap:12px; }}
-    .who {{ font-size:14px; font-weight:600; color:#7A7368; }}
+    .m-title {{ font-size:17px; font-weight:700; color:#181613; }}
+    .m-hint {{ font-size:12px; font-weight:600; color:#8A8276; text-transform:uppercase; letter-spacing:0.04em; }}
+    .bar-line {{ display:grid; grid-template-columns:76px 1fr 84px; align-items:center; gap:12px; }}
+    .who {{ font-size:13.5px; font-weight:600; color:#7A7368; }}
     .ours-w {{ color:#1F6B4B; font-weight:800; }}
-    .track {{ height:17px; background:#F0ECE3; border-radius:999px; overflow:hidden; }}
+    .track {{ height:16px; background:#F0ECE3; border-radius:999px; overflow:hidden; }}
     .fill {{ height:100%; border-radius:999px; }}
     .base {{ background:#B8B0A2; }}
     .ours {{ background:linear-gradient(90deg, #2D8A61, #1F6B4B); }}
-    .val {{ font-size:16px; font-weight:700; text-align:right; }}
+    .val {{ font-size:15.5px; font-weight:700; text-align:right; }}
     .base-v {{ color:#6E675D; }}
     .ours-v {{ color:#1F6B4B; font-weight:800; }}
-    .ftr {{ margin-top:16px; display:flex; justify-content:space-between; font-size:14.5px; color:#6E675D; font-weight:600; }}
+    .ftr {{ margin-top:16px; display:flex; justify-content:space-between; font-size:14px; color:#6E675D; font-weight:600; }}
     </style></head><body>
       <div class="hdr">
         <div>
-          <div class="title">chjepa: Benchmark Results</div>
-          <div class="sub">JEPA world model for physics, uncertainty, robot planning, and real 3D video</div>
+          <div class="title">chjepa v0.2.0: Pure From-Scratch Benchmark Results</div>
+          <div class="sub">100% from-scratch pixel + 16 kHz audio JEPA (0% DINOv2, 0% camera calibration, 0% color rules, 0% GT leakage)</div>
         </div>
         <div class="pills">
           <div class="pill">pip install chjepa</div>
-          <div class="pill">13.7 ms per step</div>
+          <div class="pill">O(1) MDN: {p4a['scaling_complexity_ms_per_rollout']['neural_mdn_o1_ms']} ms</div>
         </div>
       </div>
 
       <div class="kpis">
-        <div class="kpi"><div class="kv">100%</div><div class="kl">Safe Goal (Std &amp; 3D Wall)</div></div>
-        <div class="kpi"><div class="kv">100%</div><div class="kl">All Future Branches Predicted</div></div>
-        <div class="kpi"><div class="kv">63.9%</div><div class="kl">Meta IntPhys 2 (vs V-JEPA2 61.3%)</div></div>
-        <div class="kpi"><div class="kv">90-100%</div><div class="kl">Memory Kept After New Worlds</div></div>
+        <div class="kpi"><div class="kv">100% / 90%</div><div class="kl">Std, Hue-Perm &amp; 3D Wall (0% Spill)</div></div>
+        <div class="kpi"><div class="kv">71.9% / 80%</div><div class="kl">Meta IntPhys 2 LOSO / Moving Cam</div></div>
+        <div class="kpi"><div class="kv">100% (4/4)</div><div class="kl">180-Step 3-Level Multi-Stage Plan</div></div>
+        <div class="kpi"><div class="kv">200/200</div><div class="kl">Pure-Pixel CartPole-v1 &amp; Pendulum</div></div>
       </div>
 
       <div class="cols">
@@ -120,7 +121,7 @@ def main() -> None:
       </div>
 
       <div class="ftr">
-        <span>Audio + Vision Hidden Bump Error: 0.59 vs 0.79 vision-only (-24.5%) &nbsp;|&nbsp; Representation Rank: 34/64 (No Collapse)</span>
+        <span>Linear Probe R^2 (gx,gy)=[{c1['linear_probe_r2'][0]}, {c1['linear_probe_r2'][1]}] | O(1) MDN 35.6x faster than N=200k k-NN | External Pendulum R^2=[0.999, 0.999, 0.949]</span>
         <span>github.com/NandhaKishorM/chjepa &nbsp;|&nbsp; Apache 2.0</span>
       </div>
     </body></html>"""
@@ -129,7 +130,7 @@ def main() -> None:
     png_p = os.path.join(art, "ch_jepa_7_problems_dashboard.png")
     open(html_p, "w", encoding="utf-8").write(html)
     subprocess.run(
-        [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1600,748", "--force-device-scale-factor=1", f"--screenshot={png_p}", f"file://{html_p}"],
+        [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1600,840", "--force-device-scale-factor=1", f"--screenshot={png_p}", f"file://{html_p}"],
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

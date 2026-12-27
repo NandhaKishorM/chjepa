@@ -29,10 +29,9 @@ from PIL import Image
 from .audio import AudioSpecEncoder
 from .solver import OnlineEWRLS, RegimeMemorySlot
 from .vision import (
-    HighResDINOv2Backbone,
     OcclusionBeliefFilter,
+    ScratchVideoMotionEncoder,
     load_video_frames_ffmpeg,
-    spatial_invariant_patch_feat,
 )
 
 
@@ -48,7 +47,7 @@ def _load_user_video_input(item: Union[str, np.ndarray, Sequence[np.ndarray]], m
             if not imgs:
                 raise FileNotFoundError(f"No PNG/JPG frames found in directory: {item}")
             return np.stack([np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8) for p in imgs[:max_frames]], axis=0)
-        return load_video_frames_ffmpeg(item, max_frames=max_frames, fps=fps, size=224)
+        return load_video_frames_ffmpeg(item, max_frames=max_frames, fps=fps, size=128)
     return np.asarray(item)
 
 
@@ -82,7 +81,7 @@ class JEPAWorldModel:
         self.use_audio = bool(use_audio)
         self.spectral_bound = float(spectral_bound)
 
-        self._backbone: Optional[HighResDINOv2Backbone] = None
+        self._backbone: Optional[ScratchVideoMotionEncoder] = None
         self._audio: Optional[AudioSpecEncoder] = AudioSpecEncoder() if use_audio else None
 
         self.mu_x: Optional[np.ndarray] = None
@@ -95,9 +94,9 @@ class JEPAWorldModel:
         self.bank_dz: Optional[np.ndarray] = None
         self.action_dim: int = 0
 
-    def _get_backbone(self) -> HighResDINOv2Backbone:
+    def _get_backbone(self) -> ScratchVideoMotionEncoder:
         if self._backbone is None:
-            self._backbone = HighResDINOv2Backbone()
+            self._backbone = ScratchVideoMotionEncoder(size=128)
         return self._backbone
 
     def featurize_sequence(
@@ -111,12 +110,8 @@ class JEPAWorldModel:
         arr = _load_user_video_input(obs_seq, max_frames=max_frames, fps=fps)
         if arr.ndim == 4 and arr.shape[-1] == 3:
             bb = self._get_backbone()
-            cls_s, pat_s = bb.encode_video_frames(arr.astype(np.uint8), batch_size=32)
-            feats = np.stack(
-                [spatial_invariant_patch_feat(pat_s[t], pat_s[max(0, t - 1)]) for t in range(len(pat_s))],
-                axis=0,
-            )
-            feats = np.concatenate([feats, 0.35 * cls_s.astype(np.float64)], axis=1)
+            feats_f, _ = bb.encode_sequence(arr.astype(np.uint8))
+            feats = feats_f.astype(np.float64)
         elif arr.ndim == 2:
             feats = arr.astype(np.float64)
         else:
@@ -296,7 +291,7 @@ class VideoPhysicsScorer:
         self.horizon_jump = int(horizon_jump)
         self.fps = int(fps)
         self.max_frames = int(max_frames)
-        self._bb: Optional[HighResDINOv2Backbone] = None
+        self._bb: Optional[ScratchVideoMotionEncoder] = None
         self.mu: Optional[np.ndarray] = None
         self.U: Optional[np.ndarray] = None
         self.A1: Optional[np.ndarray] = None
@@ -305,16 +300,15 @@ class VideoPhysicsScorer:
 
     def _encode_video(self, video_or_path: Union[str, np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
         if self._bb is None:
-            self._bb = HighResDINOv2Backbone()
+            self._bb = ScratchVideoMotionEncoder(size=128)
         frames = _load_user_video_input(video_or_path, max_frames=self.max_frames, fps=self.fps)
-        cls_s, pat_s = self._bb.encode_video_frames(frames.astype(np.uint8), batch_size=32)
-        feats, mot_e = self._bb.compute_motion_salience_features(cls_s, pat_s)
+        feats, mot_e = self._bb.encode_sequence(frames.astype(np.uint8))
         vis = np.ones(len(frames), dtype=np.float64)
         mh: List[float] = []
         for t in range(1, len(frames)):
             mh.append(float(mot_e[t]))
-            vis[t] = OcclusionBeliefFilter.estimate_visibility(pat_s[t], pat_s[t - 1], mh)
-        return feats, vis
+            vis[t] = OcclusionBeliefFilter.estimate_visibility(float(mot_e[t]), mh)
+        return feats.astype(np.float64), vis
 
     def fit_normal_videos(self, videos: Sequence[Union[str, np.ndarray]]) -> "VideoPhysicsScorer":
         """Fit dynamics strictly on physically plausible / normal videos."""

@@ -1,16 +1,43 @@
-"""CH-JEPA Core Solvers: CausalMultimodalRampJEPA, HierarchicalH9H10ArmAgent, & OnlineEWRLS."""
+"""Pure From-Scratch CH-JEPA Core Solvers (0% Pretrained Backbones, 0% _project_3d, 0% Color Rules).
+
+Exports:
+  - `OnlineEWRLS`, `RegimeMemorySlot`, `LatentRegimeSlot`
+  - `ScratchKeypointEncoder`, `ScratchFoveatedSloshEncoder`, `ScratchWorldModel`
+  - `collect_scratch_episodes`, `train_scratch_world_model`
+  - `parse_image_obstacles_and_occluder`, `plan_uv_waypoints`, `plan_macro_waypoints`
+  - `PureScratchH9H10Agent`, `HierarchicalH9H10ArmAgent`
+  - `extract_scratch_ramp_episode`, `NeuralMDNRampJEPA`, `CausalMultimodalRampJEPA`
+"""
 
 from __future__ import annotations
 
+import copy
 import heapq
 import math
+import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from PIL import Image
 
-from .sim3d import ARM_ACTIONS, _project_3d
-from .vision import spatial_invariant_patch_feat
+from .audio import AudioSpecEncoder
+from .sim3d import ARM_ACTIONS, Arm3DConfig, TableArm3DEnv, synthesize_arm_audio
+
+
+def _act_vec(a_idx: int) -> np.ndarray:
+    ax, ay = ARM_ACTIONS[int(a_idx)]
+    return np.array([ax / 2.5, ay / 1.0, abs(ax) / 2.5, abs(ay) / 1.0], dtype=np.float32)
+
+
+def _resize_np(rgb: np.ndarray, size: int) -> np.ndarray:
+    if rgb.shape[0] == size and rgb.shape[1] == size:
+        return rgb.transpose(2, 0, 1).astype(np.float32) / 255.0
+    im = Image.fromarray(rgb).resize((size, size), Image.Resampling.BILINEAR)
+    return np.asarray(im, dtype=np.float32).transpose(2, 0, 1) / 255.0
 
 
 class OnlineEWRLS:
@@ -55,318 +82,6 @@ class OnlineEWRLS:
         return err
 
 
-def parse_visual_scene_costmap(obs0_rgb: np.ndarray, goal_rgb: np.ndarray) -> Dict[str, Any]:
-    """Infer goal location, obstacles, start XY, and foreground 3D occluders strictly from RGB images."""
-    H, W = obs0_rgb.shape[:2]
-    g_ex = obs0_rgb[:, :, 1].astype(np.int32) - np.maximum(obs0_rgb[:, :, 0], obs0_rgb[:, :, 2]).astype(np.int32)
-    ys_g, xs_g = np.where(g_ex > 22)
-
-    wxs = np.linspace(0.14, 0.90, 31)
-    wys = np.linspace(0.22, 0.82, 25)
-
-    goal_xy = (0.82, 0.52)
-    if len(xs_g) > 10:
-        cx_g, cy_g = float(xs_g.mean()), float(ys_g.mean())
-        bd = 1e12
-        for wy in wys:
-            for wx in wxs:
-                px, py, _ = _project_3d(wx, wy, 0.002, W, H)
-                d = (px - cx_g) ** 2 + (py - cy_g) ** 2
-                if d < bd:
-                    bd = d
-                    goal_xy = (float(wx), float(wy))
-
-    diff_0g = np.linalg.norm(obs0_rgb.astype(np.float32) - goal_rgb.astype(np.float32), axis=-1)
-    start_xy = (0.18, 0.52)
-    best_sd = -1.0
-    for wy in np.linspace(0.32, 0.72, 21):
-        for wx in np.linspace(0.12, 0.28, 9):
-            px, py, _ = _project_3d(wx, wy, 0.06, W, H)
-            px = int(np.clip(px, 3, W - 4))
-            py = int(np.clip(py, 3, H - 4))
-            val = float(np.mean(diff_0g[py - 4 : py + 5, px - 4 : px + 5]))
-            if val > best_sd:
-                best_sd = val
-                start_xy = (float(wx), float(wy))
-
-    table_med = np.median(obs0_rgb[int(0.34 * H) : int(0.84 * H), int(0.12 * W) : int(0.88 * W)].reshape(-1, 3), axis=0)
-    d_t0 = np.linalg.norm(obs0_rgb.astype(np.float32) - table_med, axis=-1)
-    d_tg = np.linalg.norm(goal_rgb.astype(np.float32) - table_med, axis=-1)
-    static_anom = np.minimum(d_t0, d_tg)
-    static_anom[g_ex > 18] = 0.0
-
-    occ_xs: List[float] = []
-    for wx in np.linspace(0.14, 0.90, 39):
-        px, py, _ = _project_3d(wx, 0.82, 0.10, W, H)
-        px = int(np.clip(px, 2, W - 3))
-        py = int(np.clip(py, 2, H - 3))
-        if float(np.mean(static_anom[py - 2 : py + 3, px - 2 : px + 3])) > 38.0:
-            occ_xs.append(float(wx))
-    occ_range = (min(occ_xs) - 0.02, max(occ_xs) + 0.02) if len(occ_xs) >= 3 else None
-
-    peaks: List[Tuple[float, float, float]] = []
-    for wy in wys:
-        for wx in wxs:
-            px, py, _ = _project_3d(wx, wy, 0.05, W, H)
-            px = int(np.clip(px, 3, W - 4))
-            py = int(np.clip(py, 3, H - 4))
-            val = float(np.mean(static_anom[py - 3 : py + 4, px - 3 : px + 4]))
-            if wx < 0.25 or math.hypot(wx - goal_xy[0], wy - goal_xy[1]) < 0.11:
-                val = 0.0
-            if occ_range is not None and (occ_range[0] - 0.04) <= wx <= (occ_range[1] + 0.04) and wy > 0.46:
-                val = 0.0
-            if val > 48.0 and 0.28 <= wx <= 0.78 and 0.24 <= wy <= 0.72:
-                peaks.append((float(wx), float(wy), val))
-
-    peaks.sort(key=lambda t: -t[2])
-    obstacles_est: List[Tuple[float, float]] = []
-    for wx0, wy0, _ in peaks:
-        if any(math.hypot(wx0 - ox, wy0 - oy) <= 0.14 for ox, oy in obstacles_est):
-            continue
-        w_sum, x_acc, y_acc = 0.0, 0.0, 0.0
-        for dy in (-0.03, 0.0, 0.03):
-            for dx in (-0.03, 0.0, 0.03):
-                wx, wy = wx0 + dx, wy0 + dy
-                px, py, _ = _project_3d(wx, wy, 0.055, W, H)
-                px = int(np.clip(px, 2, W - 3))
-                py = int(np.clip(py, 2, H - 3))
-                v = float(np.mean(static_anom[py - 2 : py + 3, px - 2 : px + 3]))
-                if v > 42.0:
-                    w_sum += v
-                    x_acc += v * wx
-                    y_acc += v * wy
-        if w_sum > 0.0:
-            obstacles_est.append((x_acc / w_sum, y_acc / w_sum))
-        else:
-            obstacles_est.append((wx0, wy0))
-        if len(obstacles_est) >= 4:
-            break
-
-    return {"start_xy": start_xy, "goal_xy": goal_xy, "obstacles": obstacles_est, "occluder_x_range": occ_range}
-
-
-def locate_moving_glass_xy(obs_rgb: np.ndarray, goal_rgb: np.ndarray, s_pred: np.ndarray) -> Optional[Tuple[float, float]]:
-    H, W = obs_rgb.shape[:2]
-    br = obs_rgb[:, :, 2].astype(np.int32) - obs_rgb[:, :, 0].astype(np.int32)
-    water = br > 115
-    water[: int(0.16 * H), :] = False
-    ys, xs = np.where(water)
-    if len(xs) < 6:
-        return None
-    px_p, py_p, _ = _project_3d(float(np.clip(s_pred[0], 0.06, 0.94)), float(np.clip(s_pred[1], 0.12, 0.90)), 0.06, W, H)
-    near = ((xs - px_p) ** 2 + (ys - py_p) ** 2) < (46 ** 2)
-    if np.sum(near) >= 5:
-        xs, ys = xs[near], ys[near]
-    cx = float(xs.mean())
-    cy_bot = float(ys.max()) + 2.0
-    best_d = 1e12
-    best_xy = None
-    for wy in np.linspace(0.12, 0.90, 56):
-        for wx in np.linspace(0.08, 0.92, 60):
-            px, py, _ = _project_3d(wx, wy, 0.04, W, H)
-            d = (px - cx) ** 2 + (py - cy_bot) ** 2
-            if d < best_d:
-                best_d = d
-                best_xy = (float(wx), float(wy))
-    return best_xy
-
-
-def plan_macro_waypoints(
-    start_xy: Tuple[float, float],
-    goal_xy: Tuple[float, float],
-    obstacles: List[Tuple[float, float]],
-    clearance: float = 0.138,
-) -> List[Tuple[float, float]]:
-    """Level-1 Hierarchical Planner: A* collision-free subgoal sequence."""
-    nx, ny = 29, 25
-    xs = np.linspace(0.10, 0.90, nx)
-    ys = np.linspace(0.18, 0.82, ny)
-
-    def _to_idx(wx: float, wy: float) -> Tuple[int, int]:
-        return int(np.argmin(np.abs(xs - wx))), int(np.argmin(np.abs(ys - wy)))
-
-    si = _to_idx(*start_xy)
-    gi = _to_idx(*goal_xy)
-
-    blocked = np.zeros((nx, ny), dtype=bool)
-    obs_cost = np.zeros((nx, ny), dtype=np.float64)
-    for ix, wx in enumerate(xs):
-        for iy, wy in enumerate(ys):
-            for ox, oy in obstacles:
-                d = math.hypot(wx - ox, wy - oy)
-                if d < clearance:
-                    blocked[ix, iy] = True
-                elif d < clearance + 0.08:
-                    obs_cost[ix, iy] += 2.5 * ((clearance + 0.08 - d) / 0.08) ** 2
-    blocked[si] = False
-    blocked[gi] = False
-
-    pq: List[Tuple[float, Tuple[int, int]]] = [(0.0, si)]
-    g_score = {si: 0.0}
-    parent: Dict[Tuple[int, int], Tuple[int, int]] = {}
-    while pq:
-        _, cur = heapq.heappop(pq)
-        if cur == gi:
-            break
-        cx, cy = cur
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                if dx == 0 and dy == 0:
-                    continue
-                nx_i, ny_i = cx + dx, cy + dy
-                if not (0 <= nx_i < nx and 0 <= ny_i < ny) or blocked[nx_i, ny_i]:
-                    continue
-                step_d = math.hypot(xs[nx_i] - xs[cx], ys[ny_i] - ys[cy])
-                tent = g_score[cur] + step_d * (1.0 + obs_cost[nx_i, ny_i])
-                nxt = (nx_i, ny_i)
-                if tent < g_score.get(nxt, 1e12):
-                    g_score[nxt] = tent
-                    parent[nxt] = cur
-                    heapq.heappush(pq, (tent + math.hypot(xs[nx_i] - xs[gi[0]], ys[ny_i] - ys[gi[1]]), nxt))
-
-    if gi not in parent:
-        return [goal_xy]
-    path = []
-    cur = gi
-    while cur != si:
-        path.append((float(xs[cur[0]]), float(ys[cur[1]])))
-        cur = parent[cur]
-    path.reverse()
-    wps: List[Tuple[float, float]] = []
-    last = start_xy
-    for pt in path[:-1]:
-        if math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 0.13:
-            wps.append(pt)
-            last = pt
-    wps.append(goal_xy)
-    return wps
-
-
-class CausalMultimodalRampJEPA:
-    """Causal Ex-BMDP + Multimodal Conditional Kernel-CME Predictor for 3D Ball & Ramp."""
-
-    def __init__(self, d_sub: int = 24, n_particles: int = 16):
-        self.d_sub = int(d_sub)
-        self.n_particles = int(n_particles)
-        self.mu_x: Optional[np.ndarray] = None
-        self.U_causal: Optional[np.ndarray] = None
-        self.W_probe: Optional[np.ndarray] = None
-        self.W_aud_speed: Optional[np.ndarray] = None
-        self.bank_z: Optional[np.ndarray] = None
-        self.bank_obs: Optional[np.ndarray] = None
-        self.bank_dz: Optional[np.ndarray] = None
-
-    def fit(
-        self,
-        patch_feat_seqs: List[np.ndarray],
-        audio_feat_seqs: List[np.ndarray],
-        state_seqs: List[np.ndarray],
-        obs_xy_list: List[Optional[Tuple[float, float]]],
-    ) -> None:
-        fused_seqs = [np.concatenate([pf, 0.25 * af], axis=1) for pf, af in zip(patch_feat_seqs, audio_feat_seqs)]
-        X = np.concatenate(fused_seqs, axis=0).astype(np.float64)
-        self.mu_x = X.mean(axis=0)
-
-        dX = np.concatenate([fs[1:] - fs[:-1] for fs in fused_seqs], axis=0).astype(np.float64)
-        _, _, Vt_c = np.linalg.svd(dX, full_matrices=False)
-        self.U_causal = Vt_c[: self.d_sub].T
-
-        Z_seqs = [(fs.astype(np.float64) - self.mu_x[None, :]) @ self.U_causal for fs in fused_seqs]
-        Z_all = np.concatenate(Z_seqs, axis=0)
-        S_all = np.concatenate([s.astype(np.float64) for s in state_seqs], axis=0)
-
-        Z_p = np.concatenate([Z_all, np.ones((len(Z_all), 1))], axis=1)
-        self.W_probe = np.linalg.solve(Z_p.T @ Z_p + 2.0 * np.eye(self.d_sub + 1), Z_p.T @ S_all)
-
-        A_all = np.concatenate([af.astype(np.float64) for af in audio_feat_seqs], axis=0)
-        Sp_all = np.hypot(S_all[:, 2], S_all[:, 3])[:, None]
-        A_p = np.concatenate([A_all, np.ones((len(A_all), 1))], axis=1)
-        self.W_aud_speed = np.linalg.solve(A_p.T @ A_p + 2.0 * np.eye(A_p.shape[1]), A_p.T @ Sp_all)
-
-        zt_l, dz_l, ob_l = [], [], []
-        for Z, o_xy in zip(Z_seqs, obs_xy_list):
-            ox, oy = o_xy if o_xy is not None else (-1.0, -1.0)
-            for t in range(len(Z) - 1):
-                zt_l.append(Z[t])
-                dz_l.append(Z[t + 1] - Z[t])
-                ob_l.append([ox, oy, 1.0 if o_xy is not None else 0.0])
-        self.bank_z = np.stack(zt_l, axis=0)
-        self.bank_dz = np.stack(dz_l, axis=0)
-        self.bank_obs = np.stack(ob_l, axis=0)
-
-    def encode(self, patch_feat: np.ndarray, audio_feat: np.ndarray) -> np.ndarray:
-        assert self.mu_x is not None and self.U_causal is not None
-        f = np.concatenate([patch_feat, 0.25 * audio_feat]).astype(np.float64)
-        return (f - self.mu_x) @ self.U_causal
-
-    def decode_state(self, z: np.ndarray) -> np.ndarray:
-        assert self.W_probe is not None
-        if z.ndim == 1:
-            return np.append(z, 1.0) @ self.W_probe
-        return np.concatenate([z, np.ones((len(z), 1))], axis=1) @ self.W_probe
-
-    def rollout_deterministic(self, z0: np.ndarray, steps: int, obs_xy: Optional[Tuple[float, float]] = None) -> np.ndarray:
-        assert self.bank_z is not None and self.bank_dz is not None and self.bank_obs is not None
-        ox, oy = obs_xy if obs_xy is not None else (-1.0, -1.0)
-        has_o = 1.0 if obs_xy is not None else 0.0
-        mask = self.bank_obs[:, 2] == has_o
-        Bz = self.bank_z[mask]
-        Bdz = self.bank_dz[mask]
-        Bo = self.bank_obs[mask, :2] if has_o > 0.5 else None
-
-        z = z0.copy()
-        out = [z.copy()]
-        for _ in range(steps):
-            d2 = np.sum((Bz - z[None, :]) ** 2, axis=1)
-            if Bo is not None:
-                d2 += 12.0 * np.sum((Bo - np.array([[ox, oy]])) ** 2, axis=1)
-            idx = np.argpartition(d2, min(14, len(d2) - 1))[:15]
-            w = np.exp(-0.5 * (d2[idx] - d2[idx].min()) / 1.4)
-            w /= max(w.sum(), 1e-12)
-            z = z + (w @ Bdz[idx])
-            out.append(z.copy())
-        return np.stack(out, axis=0)
-
-    def rollout_multimodal_particles(
-        self,
-        z0: np.ndarray,
-        steps: int,
-        obs_xy: Optional[Tuple[float, float]] = None,
-        seed: int = 0,
-    ) -> Tuple[np.ndarray, np.ndarray]:
-        assert self.bank_z is not None and self.bank_dz is not None and self.bank_obs is not None
-        rng = np.random.default_rng(seed)
-        ox, oy = obs_xy if obs_xy is not None else (-1.0, -1.0)
-        has_o = 1.0 if obs_xy is not None else 0.0
-        mask = self.bank_obs[:, 2] == has_o
-        Bz = self.bank_z[mask]
-        Bdz = self.bank_dz[mask]
-        Bo = self.bank_obs[mask, :2] if has_o > 0.5 else None
-
-        K = self.n_particles
-        trajs = np.zeros((K, steps + 1, self.d_sub), dtype=np.float64)
-        trajs[:, 0, :] = z0[None, :]
-        obs_rel_b = (self.decode_state(Bz)[:, :2] - Bo) if has_o > 0.5 else None
-
-        for k in range(K):
-            z = z0.copy()
-            for t in range(steps):
-                d2 = np.sum((Bz - z[None, :]) ** 2, axis=1)
-                if obs_rel_b is not None:
-                    sk = self.decode_state(z)[:2]
-                    rel_k = sk - np.array([ox, oy])
-                    d2 = 0.25 * d2 + 180.0 * np.sum((obs_rel_b - rel_k[None, :]) ** 2, axis=1)
-                nn = min(10, len(d2))
-                idx = np.argpartition(d2, nn - 1)[:nn]
-                lg = -0.5 * (d2[idx] - d2[idx].min()) / 0.85
-                p = np.exp(lg)
-                p /= max(p.sum(), 1e-12)
-                pick = int(rng.choice(idx, p=p))
-                z = 0.90 * (z + Bdz[pick]) + 0.10 * (Bz[pick] + Bdz[pick])
-                trajs[k, t + 1] = z
-        return trajs, np.full(K, 1.0 / K, dtype=np.float64)
-
-
 @dataclass
 class RegimeMemorySlot:
     regime_id: int
@@ -378,448 +93,1416 @@ class RegimeMemorySlot:
     n_episodes: int = 1
 
 
-class HierarchicalH9H10ArmAgent:
-    """Hierarchical + Causal + Continual + Audio-Visual-Occlusion Robotic World Model."""
+@dataclass
+class LatentRegimeSlot:
+    label: str
+    sig: np.ndarray
+    acc_gain: float
+    slo_gain: float
+    risk_gain: float
+    cat_ceil: float
 
-    def __init__(
+
+# ==============================================================================
+# Pure From-Scratch Spatial Keypoints + Foveated Slosh Encoders + World Model
+# ==============================================================================
+
+
+class ScratchKeypointEncoder(nn.Module):
+    """Single-frame 96x96 RGB -> K=3 learned 48x48-precision 2D keypoints `(u_k, v_k)` + 16-d pose desc."""
+
+    def __init__(self, n_kp: int = 3, d_app: int = 16):
+        super().__init__()
+        self.n_kp = int(n_kp)
+        self.d_app = int(d_app)
+        ys = torch.linspace(-1.0, 1.0, 96)
+        xs = torch.linspace(-1.0, 1.0, 96)
+        gy, gx = torch.meshgrid(ys, xs, indexing="ij")
+        self.register_buffer("coord", torch.stack([gx, gy], dim=0).unsqueeze(0), persistent=False)
+
+        sobel_x = torch.tensor([[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        sobel_y = torch.tensor([[-1.0, -2.0, -1.0], [0.0, 0.0, 0.0], [1.0, 2.0, 1.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        self.register_buffer("sx", sobel_x, persistent=False)
+        self.register_buffer("sy", sobel_y, persistent=False)
+
+        self.stem = nn.Sequential(
+            nn.Conv2d(6, 32, 3, stride=2, padding=1),
+            nn.GroupNorm(4, 32), nn.GELU(),
+            nn.Conv2d(32, 40, 3, stride=1, padding=1),
+            nn.GroupNorm(5, 40), nn.GELU(),
+        )
+        self.deep = nn.Sequential(
+            nn.Conv2d(40, 48, 3, stride=2, padding=1),
+            nn.GroupNorm(6, 48), nn.GELU(),
+            nn.Conv2d(48, 32, 3, stride=1, padding=1),
+            nn.GroupNorm(4, 32), nn.GELU(),
+        )
+        self.kp_head = nn.Conv2d(40 + 32, n_kp, kernel_size=1)
+
+        ys48 = torch.linspace(-1.0, 1.0, 48)
+        xs48 = torch.linspace(-1.0, 1.0, 48)
+        gy48, gx48 = torch.meshgrid(ys48, xs48, indexing="ij")
+        self.register_buffer("kpx", gx48.reshape(1, 1, 48 * 48), persistent=False)
+        self.register_buffer("kpy", gy48.reshape(1, 1, 48 * 48), persistent=False)
+
+        self.app_proj = nn.Sequential(
+            nn.Linear((40 + 32) * n_kp, 96),
+            nn.LayerNorm(96), nn.GELU(),
+            nn.Linear(96, d_app),
+            nn.Tanh(),
+        )
+        self.register_buffer("ee_kp_idx", torch.tensor(0, dtype=torch.long))
+
+    def forward_all(self, img96: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        B = img96.shape[0]
+        med = img96.median(dim=3, keepdim=True).values.median(dim=2, keepdim=True).values
+        fg = img96 - med
+        gray = img96.mean(dim=1, keepdim=True)
+        ex = F.conv2d(gray, self.sx, padding=1)
+        ey = F.conv2d(gray, self.sy, padding=1)
+        edge = torch.sqrt(ex * ex + ey * ey + 1e-6).clamp(0.0, 2.0)
+
+        h48 = self.stem(torch.cat([fg, edge, self.coord.expand(B, -1, -1, -1)], dim=1))
+        h24 = self.deep(h48)
+        h_cat = torch.cat([h48, F.interpolate(h24, size=(48, 48), mode="bilinear", align_corners=False)], dim=1)
+        logits = self.kp_head(h_cat).view(B, self.n_kp, 48 * 48)
+        att48 = F.softmax(logits * 6.0, dim=-1)
+
+        uk = torch.sum(att48 * self.kpx, dim=-1)
+        vk = torch.sum(att48 * self.kpy, dim=-1)
+        kp = torch.stack([uk, vk], dim=-1).reshape(B, 2 * self.n_kp)
+
+        desc = torch.bmm(att48, h_cat.view(B, 72, 48 * 48).transpose(1, 2))
+        z_app = self.app_proj(desc.reshape(B, self.n_kp * 72))
+        att24 = F.avg_pool2d(att48.view(B, self.n_kp, 48, 48), kernel_size=2) * 4.0
+        return kp, z_app, att24, h24
+
+    def get_ee_uv(self, kp: torch.Tensor) -> torch.Tensor:
+        idx = int(self.ee_kp_idx.item())
+        return kp[:, 2 * idx : 2 * idx + 2]
+
+
+class ScratchFoveatedSloshEncoder(nn.Module):
+    """Differentiable 36x36 crop-normalized foveated glimpse + stabilized liquid slosh -> velocity & slosh latent."""
+
+    def __init__(self, d_dyn: int = 28, d_kp: int = 6, crop_sz: int = 36, half_fov: float = 0.175):
+        super().__init__()
+        self.d_dyn = int(d_dyn)
+        self.d_kp = int(d_kp)
+        self.crop_sz = int(crop_sz)
+        self.half_fov = float(half_fov)
+
+        lin = torch.linspace(-half_fov, half_fov, crop_sz)
+        gy, gx = torch.meshgrid(lin, lin, indexing="ij")
+        self.register_buffer("rel_grid", torch.stack([gx, gy], dim=-1).unsqueeze(0), persistent=False)
+
+        sobel_x = torch.tensor([[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        sobel_y = torch.tensor([[-1.0, -2.0, -1.0], [0.0, 0.0, 0.0], [1.0, 2.0, 1.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        diag_p = torch.tensor([[0.0, 1.0, 2.0], [-1.0, 0.0, 1.0], [-2.0, -1.0, 0.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        diag_n = torch.tensor([[2.0, 1.0, 0.0], [1.0, 0.0, -1.0], [0.0, -1.0, -2.0]], dtype=torch.float32).view(1, 1, 3, 3)
+        self.register_buffer("sx", sobel_x, persistent=False)
+        self.register_buffer("sy", sobel_y, persistent=False)
+        self.register_buffer("dp", diag_p, persistent=False)
+        self.register_buffer("dn", diag_n, persistent=False)
+
+        self.net = nn.Sequential(
+            nn.Conv2d(18, 32, 3, stride=2, padding=1),
+            nn.GroupNorm(4, 32), nn.GELU(),
+            nn.Conv2d(32, 48, 3, stride=2, padding=1),
+            nn.GroupNorm(6, 48), nn.GELU(),
+            nn.Conv2d(48, 48, 3, stride=1, padding=1),
+            nn.GroupNorm(6, 48), nn.GELU(),
+        )
+        self.pool3 = nn.AdaptiveAvgPool2d((3, 3))
+        self.proj = nn.Sequential(
+            nn.Linear(48 * 9 + 48 * 2 + 2 * d_kp, 192),
+            nn.LayerNorm(192), nn.GELU(),
+            nn.Linear(192, d_dyn),
+        )
+
+    def crop_glimpse(self, img_hi: torch.Tensor, center_uv: torch.Tensor) -> torch.Tensor:
+        B = img_hi.shape[0]
+        grid = self.rel_grid.expand(B, -1, -1, -1) + center_uv[:, None, None, :].clamp(-0.85, 0.85)
+        return F.grid_sample(img_hi, grid, mode="bilinear", padding_mode="border", align_corners=True)
+
+    @staticmethod
+    def _crop_norm(c: torch.Tensor) -> torch.Tensor:
+        mu = c.mean(dim=(2, 3), keepdim=True)
+        sd = c.std(dim=(2, 3), keepdim=True) + 0.05
+        return ((c - mu) / sd).clamp(-3.5, 3.5)
+
+    @torch.no_grad()
+    def foveated_edge_summary(
+        self, p1_hi: torch.Tensor, curr_hi: torch.Tensor, center_uv: torch.Tensor, p1_uv: Optional[torch.Tensor] = None
+    ) -> torch.Tensor:
+        if p1_uv is None:
+            p1_uv = center_uv
+        c0 = self.crop_glimpse(curr_hi, center_uv)
+        c1_w = self.crop_glimpse(p1_hi, center_uv)
+        c0_n = self._crop_norm(c0)
+        c1_n = self._crop_norm(self.crop_glimpse(p1_hi, p1_uv))
+        g0 = c0_n.mean(dim=1, keepdim=True)
+        g1 = c1_n.mean(dim=1, keepdim=True)
+        sx0 = F.conv2d(g0, self.sx, padding=1) * 0.4
+        sy0 = F.conv2d(g0, self.sy, padding=1) * 0.4
+        tilt0 = (F.conv2d(g0, self.dp, padding=1).abs() - F.conv2d(g0, self.dn, padding=1).abs()) * 0.4
+        dg_stab = (g0 - g1) * 2.5
+        dg_world = (c0.mean(dim=1, keepdim=True) - c1_w.mean(dim=1, keepdim=True)) * 4.5
+        return torch.cat([
+            F.avg_pool2d(sx0, 9).flatten(1),
+            F.avg_pool2d(sy0, 9).flatten(1),
+            F.avg_pool2d(tilt0, 9).flatten(1),
+            F.avg_pool2d(g0, 9).flatten(1),
+            F.avg_pool2d(dg_stab, 9).flatten(1),
+            F.avg_pool2d(dg_world, 9).flatten(1),
+        ], dim=-1)
+
+    def forward(
         self,
-        transitions: Sequence[Tuple[np.ndarray, np.ndarray, int, np.ndarray, np.ndarray, np.ndarray, bool, bool]],
-        enable_h10: bool = True,
-        enable_memory: bool = True,
-        enable_audio: bool = True,
-        seed: int = 0,
-    ):
-        self.enable_h10 = bool(enable_h10)
-        self.enable_memory = bool(enable_memory)
-        self.enable_audio = bool(enable_audio)
-        self.name = "CH-JEPA(H9+H10)" if enable_h10 else "CH-JEPA(H9-0shot)"
-        self.rng = np.random.default_rng(seed)
+        p2_hi: torch.Tensor,
+        p1_hi: torch.Tensor,
+        curr_hi: torch.Tensor,
+        center_uv: torch.Tensor,
+        dkp1: Optional[torch.Tensor] = None,
+        dkp2: Optional[torch.Tensor] = None,
+        p1_uv: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        B = curr_hi.shape[0]
+        if p1_uv is None:
+            p1_uv = center_uv
+        c0 = self.crop_glimpse(curr_hi, center_uv)
+        c1_world = self.crop_glimpse(p1_hi, center_uv)
+        c1_stab = self.crop_glimpse(p1_hi, p1_uv)
 
-        X_vis = np.stack([t[0] for t in transitions], axis=0).astype(np.float64)
-        S_tr = np.stack([t[5] for t in transitions], axis=0).astype(np.float64)
-        Xv1 = np.concatenate([X_vis, np.ones((len(X_vis), 1))], axis=1)
-        self.W_vis_state = np.linalg.solve(Xv1.T @ Xv1 + 6.0 * np.eye(Xv1.shape[1]), Xv1.T @ S_tr)
+        c0_n = self._crop_norm(c0)
+        c1s_n = self._crop_norm(c1_stab)
+        d_stab = (c0_n - c1s_n) * 2.5
+        d_world = (c0 - c1_world) * 4.5
 
-        X_aud = np.stack([t[1] for t in transitions], axis=0).astype(np.float64)
-        cmd_mags = np.array([math.hypot(*ARM_ACTIONS[int(t[2])]) for t in transitions], dtype=np.float64)[:, None]
-        Xa1 = np.concatenate([X_aud, cmd_mags, np.ones((len(X_aud), 1))], axis=1)
-        self.W_aud_speed = np.linalg.solve(Xa1.T @ Xa1 + 3.0 * np.eye(Xa1.shape[1]), Xa1.T @ np.hypot(S_tr[:, 2], S_tr[:, 3])[:, None])
-        slosh_cols = [6, 7, 8, 9, 10, 11, 18]
-        Xs1 = np.concatenate([X_aud[:, slosh_cols], cmd_mags, np.ones((len(X_aud), 1))], axis=1)
-        self.slosh_aud_cols = slosh_cols
-        self.W_aud_slosh = np.linalg.solve(Xs1.T @ Xs1 + 2.0 * np.eye(Xs1.shape[1]), Xs1.T @ np.abs(S_tr[:, 5])[:, None])
+        g0 = c0_n.mean(dim=1, keepdim=True)
+        g1s = c1s_n.mean(dim=1, keepdim=True)
+        sx0 = F.conv2d(g0, self.sx, padding=1) * 0.4
+        sy0 = F.conv2d(g0, self.sy, padding=1) * 0.4
+        dp0 = F.conv2d(g0, self.dp, padding=1) * 0.4
+        dn0 = F.conv2d(g0, self.dn, padding=1) * 0.4
+        tilt0 = dp0.abs() - dn0.abs()
+        tilt1 = (F.conv2d(g1s, self.dp, padding=1) * 0.4).abs() - (F.conv2d(g1s, self.dn, padding=1) * 0.4).abs()
+        dtilt = (tilt0 - tilt1) * 2.2
 
-        in_d, tgt_d = [], []
-        for i in range(len(transitions) - 1):
-            _, _, act, _, _, st, dn, _ = transitions[i]
-            if dn:
+        x = torch.cat([c0_n, c1s_n, d_stab, d_world, sx0, sy0, dp0, dn0, tilt0, dtilt], dim=1)
+        h = self.net(x)
+        if dkp1 is None:
+            dkp1 = torch.zeros((B, self.d_kp), dtype=curr_hi.dtype, device=curr_hi.device)
+        if dkp2 is None:
+            dkp2 = torch.zeros((B, self.d_kp), dtype=curr_hi.dtype, device=curr_hi.device)
+        feat = torch.cat([self.pool3(h).flatten(1), h.amax(dim=(2, 3)), h.mean(dim=(2, 3)), dkp1 * 5.0, dkp2 * 5.0], dim=-1)
+        return self.proj(feat)
+
+
+class ScratchWorldModel(nn.Module):
+    def __init__(self, n_kp: int = 3, d_app: int = 16, d_dyn: int = 28, d_act: int = 4, n_actions: int = 8):
+        super().__init__()
+        self.n_kp = n_kp
+        self.d_kp = 2 * n_kp
+        self.d_app = d_app
+        self.d_dyn = d_dyn
+        self.pose_enc = ScratchKeypointEncoder(n_kp=n_kp, d_app=d_app)
+        self.dyn_enc = ScratchFoveatedSloshEncoder(d_dyn=d_dyn, d_kp=self.d_kp)
+
+        self.kp_pred = nn.Sequential(
+            nn.Linear(d_dyn + d_act, 128),
+            nn.LayerNorm(128), nn.GELU(),
+            nn.Linear(128, self.d_kp),
+        )
+        self.dyn_pred = nn.Sequential(
+            nn.Linear(d_dyn + d_act, 160),
+            nn.LayerNorm(160), nn.GELU(),
+            nn.Linear(160, 160),
+            nn.LayerNorm(160), nn.GELU(),
+            nn.Linear(160, d_dyn),
+        )
+        self.inv_dyn = nn.Sequential(
+            nn.Linear(2 * (self.d_kp + d_dyn), 160),
+            nn.LayerNorm(160), nn.GELU(),
+            nn.Linear(160, n_actions),
+        )
+        self.haz_head = nn.Sequential(
+            nn.Linear(d_dyn + d_act, 96),
+            nn.LayerNorm(96), nn.GELU(),
+            nn.Linear(96, 64), nn.GELU(),
+            nn.Linear(64, 1),
+        )
+        self.aud_head = nn.Sequential(
+            nn.Linear(d_dyn + d_act, 96),
+            nn.LayerNorm(96), nn.GELU(),
+            nn.Linear(96, 20),
+        )
+        self.edge_pred = nn.Sequential(
+            nn.Linear(d_dyn, 128),
+            nn.LayerNorm(128), nn.GELU(),
+            nn.Linear(128, 96),
+        )
+
+    def encode(
+        self,
+        p2_hi: torch.Tensor,
+        p1_hi: torch.Tensor,
+        curr_hi: torch.Tensor,
+        curr_96: torch.Tensor,
+        p1_96: Optional[torch.Tensor] = None,
+        p2_96: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        kp, z_app, _, _ = self.pose_enc.forward_all(curr_96)
+        ee_uv = self.pose_enc.get_ee_uv(kp).detach()
+        dkp1 = dkp2 = None
+        p1_uv = ee_uv
+        if p1_96 is not None:
+            kp1, _, _, _ = self.pose_enc.forward_all(p1_96)
+            p1_uv = self.pose_enc.get_ee_uv(kp1).detach()
+            dkp1 = (kp - kp1).detach()
+            if p2_96 is not None:
+                kp2, _, _, _ = self.pose_enc.forward_all(p2_96)
+                dkp2 = (kp1 - kp2).detach()
+        z_dyn = self.dyn_enc(p2_hi, p1_hi, curr_hi, ee_uv, dkp1=dkp1, dkp2=dkp2, p1_uv=p1_uv)
+        return kp, z_dyn, z_app
+
+    def step_latent(self, kp: torch.Tensor, z_dyn: torch.Tensor, act_vec: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        inp = torch.cat([z_dyn, act_vec], dim=-1)
+        kp_n = (kp + 0.25 * self.kp_pred(inp)).clamp(-1.05, 1.05)
+        zd_n = z_dyn + 0.45 * self.dyn_pred(inp)
+        return kp_n, zd_n
+
+
+def _random_hue_augment_episode(fr96: torch.Tensor, fr_hi: torch.Tensor, rng: np.random.Generator) -> Tuple[torch.Tensor, torch.Tensor]:
+    perm = rng.permutation(3)
+    scales = torch.tensor(rng.uniform(0.75, 1.25, size=3), dtype=torch.float32, device=fr96.device).view(1, 3, 1, 1)
+    bias = torch.tensor(rng.uniform(-0.08, 0.08, size=3), dtype=torch.float32, device=fr96.device).view(1, 3, 1, 1)
+    p96 = (fr96[:, perm] * scales + bias).clamp(0.0, 1.0)
+    phi = (fr_hi[:, perm] * scales + bias).clamp(0.0, 1.0)
+    return p96, phi
+
+
+def collect_scratch_episodes(n_eps: int = 180, seed: int = 100, hi_size: int = 224) -> List[Dict[str, Any]]:
+    rng = np.random.default_rng(seed)
+    aud_enc = AudioSpecEncoder()
+    eps = []
+    for ep in range(n_eps):
+        has_o = (ep % 2 == 1)
+        obs_l = [(float(rng.uniform(0.42, 0.58)), float(rng.uniform(0.38, 0.62)), 0.05)] if has_o else []
+        occ_r = (float(rng.uniform(0.35, 0.43)), float(rng.uniform(0.55, 0.65))) if (ep % 4 == 3) else None
+        t_col = (int(rng.integers(180, 235)), int(rng.integers(175, 230)), int(rng.integers(155, 225)))
+        cfg = Arm3DConfig(
+            obstacles=obs_l,
+            table_color=t_col,
+            goal_xy=(float(rng.uniform(0.75, 0.86)), float(rng.uniform(0.36, 0.66))),
+            occluder_x_range=occ_r,
+        )
+        e = TableArm3DEnv(cfg, max_steps=44, seed=seed + ep)
+        f0 = e.reset(start_xy=(float(rng.uniform(0.14, 0.35)), float(rng.uniform(0.22, 0.78))))
+        ph = 0.0
+        w0, ph = synthesize_arm_audio(0.0, 0, 0.0, False, False, 1.0, phase=ph)
+        fr96 = [_resize_np(f0, 96)]
+        fr_hi = [_resize_np(f0, hi_size)]
+        auds = [aud_enc.encode(w0).astype(np.float32)]
+        states = [e.state_vector()]
+        acts, cats = [], []
+        mode = ep % 7
+        while not e.done:
+            if mode == 0:
+                a = int(rng.integers(0, len(ARM_ACTIONS)))
+            elif mode == 1:
+                a = 3 if (e.t < 7 and rng.random() < 0.72) else int(rng.choice([2, 3, 4, 6, 7]))
+            elif mode == 2:
+                dx, dy = cfg.goal_xy[0] - e.gx, cfg.goal_xy[1] - e.gy
+                near = any(0.0 < (ox - e.gx) < 0.16 and abs(e.gy - oy) < (orad + 0.085) for ox, oy, orad in cfg.obstacles)
+                if abs(e.theta) > 0.22:
+                    a = 4 if e.vx > 0.15 else 0
+                elif near:
+                    a = 7 if e.gy < min(cfg.obstacles, key=lambda o: abs(o[0] - e.gx))[1] else 6
+                elif dx < 0.12 and e.vx > 0.24:
+                    a = 4
+                elif abs(dy) > 0.08 and e.gx > 0.25:
+                    a = 6 if dy > 0 else 7
+                elif e.vx < 0.34:
+                    a = 1
+                else:
+                    a = 0
+            elif mode == 3:
+                a = int(rng.choice([6, 7, 3, 5, 4, 0]))
+            elif mode == 4:
+                a = 6 if e.t < 6 else (7 if e.t < 11 else (5 if e.t < 15 else int(rng.choice([4, 5, 6, 7]))))
+            elif mode == 5:
+                a = 3 if e.t < 2 else (0 if e.t < 5 else (5 if e.t < 9 else int(rng.choice([0, 4, 5, 1]))))
+            else:
+                a = int(rng.choice([0, 1, 2, 4, 6, 7]))
+            nf, _, _, ct, info = e.step(a)
+            sp = float(np.hypot(info["vx"], info["vy"]))
+            wn, ph = synthesize_arm_audio(sp, a, float(info["theta_dot"]), bool(info["spilled"]), bool(info["collided"]), 1.0, phase=ph)
+            fr96.append(_resize_np(nf, 96))
+            fr_hi.append(_resize_np(nf, hi_size))
+            auds.append(aud_enc.encode(wn).astype(np.float32))
+            states.append(e.state_vector())
+            acts.append(a); cats.append(ct)
+
+        fr96_arr = np.stack(fr96)
+        ep_med = np.median(fr96_arr, axis=0, keepdims=True)
+        diff_med = np.mean(np.abs(fr96_arr - ep_med), axis=1)
+        mot24 = diff_med.reshape(len(fr96_arr), 24, 4, 24, 4).mean(axis=(2, 4)).astype(np.float32)
+        eps.append(
+            {
+                "fr96": fr96_arr,
+                "bg96": ep_med[0].astype(np.float32),
+                "fr_hi": np.stack(fr_hi),
+                "auds": np.stack(auds),
+                "mot24": mot24,
+                "states": np.stack(states),
+                "acts": np.array(acts, dtype=np.int64),
+                "cats": np.array(cats, dtype=bool),
+            }
+        )
+    return eps
+
+
+def _vicreg_dyn_loss(zp: torch.Tensor, zt: torch.Tensor, z_cur: torch.Tensor) -> torch.Tensor:
+    B, d = zp.shape
+    mse = F.mse_loss(zp, zt)
+    cos = 1.0 - F.cosine_similarity(zp, zt, dim=-1).mean()
+    zc = z_cur - z_cur.mean(dim=0, keepdim=True)
+    cov = (zc.T @ zc) / max(1, B - 1)
+    std = torch.sqrt(torch.clamp(torch.diag(cov), min=1e-5))
+    var_l = torch.mean(F.relu(1.0 - std))
+    off = cov - torch.diag(torch.diag(cov))
+    cov_l = torch.sum(off ** 2) / float(d)
+    return 1.6 * mse + 0.8 * cos + 3.2 * var_l + 1.6 * cov_l
+
+
+@torch.no_grad()
+def _select_sensorimotor_ee_kp(model: ScratchWorldModel, eps_sub: List[Dict[str, Any]], device: torch.device) -> int:
+    model.eval()
+    n_kp = model.n_kp
+    dus = [[] for _ in range(n_kp)]
+    dvs = [[] for _ in range(n_kp)]
+    vs_k = [[] for _ in range(n_kp)]
+    axs, ays = [], []
+    for ep in eps_sub:
+        f96 = torch.from_numpy(ep["fr96"]).to(device)
+        kp, _, _, _ = model.pose_enc.forward_all(f96)
+        kp_np = kp.cpu().numpy()
+        for k in range(n_kp):
+            dus[k].append(kp_np[1:, 2 * k] - kp_np[:-1, 2 * k])
+            dvs[k].append(kp_np[1:, 2 * k + 1] - kp_np[:-1, 2 * k + 1])
+            vs_k[k].append(kp_np[:, 2 * k + 1])
+        ac = np.array([ARM_ACTIONS[a] for a in ep["acts"]], dtype=np.float64)
+        axs.append(ac[:, 0]); ays.append(ac[:, 1])
+    axs_a = np.concatenate(axs); ays_a = np.concatenate(ays)
+    best_k, best_sc = 0, -1.0
+    for k in range(n_kp):
+        du = np.concatenate(dus[k]); dv = np.concatenate(dvs[k]); vk = np.concatenate(vs_k[k])
+        cx = abs(float(np.corrcoef(du, axs_a)[0, 1])) if np.std(du) > 1e-6 else 0.0
+        cy = abs(float(np.corrcoef(dv, ays_a)[0, 1])) if np.std(dv) > 1e-6 else 0.0
+        if not math.isfinite(cx): cx = 0.0
+        if not math.isfinite(cy): cy = 0.0
+        sc = cx * cy * (float(np.std(vk)) + 0.05)
+        if sc > best_sc:
+            best_sc = sc; best_k = k
+    model.train()
+    return best_k
+
+
+def train_scratch_world_model(eps: List[Dict[str, Any]], epochs: int = 26) -> ScratchWorldModel:
+    device = torch.device("mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu"))
+    model = ScratchWorldModel(n_kp=3, d_app=16, d_dyn=28).to(device)
+    target_dyn = ScratchFoveatedSloshEncoder(d_dyn=28, d_kp=6).to(device)
+    target_dyn.load_state_dict(model.dyn_enc.state_dict())
+    for p in target_dyn.parameters():
+        p.requires_grad_(False)
+
+    K = 2
+    valid_eps = [ep for ep in eps if len(ep["acts"]) >= K + 1]
+    act_lut = torch.tensor(np.stack([_act_vec(a) for a in range(len(ARM_ACTIONS))]), device=device)
+
+    for ep in valid_eps:
+        ct = ep["cats"]
+        T_a = len(ct)
+        r8 = np.zeros(T_a, dtype=np.float32)
+        for t in range(T_a):
+            for j in range(min(8, T_a - t)):
+                if ct[t + j]:
+                    r8[t] = max(r8[t], 0.88 ** j)
+        ep["r8"] = r8
+
+    opt = torch.optim.AdamW(model.parameters(), lr=1.6e-3, weight_decay=1e-3)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    rng = np.random.default_rng(7)
+    n_ep_b, l_ep = 12, 5
+    sm_locked = False
+
+    for ep_i in range(epochs):
+        if ep_i in (2, 6):
+            new_k = _select_sensorimotor_ee_kp(model, valid_eps[: min(40, len(valid_eps))], device)
+            prev_k = int(model.pose_enc.ee_kp_idx.item())
+            model.pose_enc.ee_kp_idx.fill_(new_k)
+            if (not sm_locked) or (new_k != prev_k):
+                target_dyn.load_state_dict(model.dyn_enc.state_dict())
+            sm_locked = True
+        model.train()
+        n_batches = max(10, min(28, len(valid_eps)))
+        for _ in range(n_batches):
+            ep_idxs = rng.choice(len(valid_eps), size=n_ep_b, replace=len(valid_eps) < n_ep_b)
+            p2h_l, p1h_l, fsh_l, p296_l, p196_l, fs96_l, mot_l, ac_l, r8_l, au_l = [], [], [], [], [], [], [], [], [], []
+            for ei in ep_idxs:
+                ep = valid_eps[ei]
+                fr96_ep = torch.from_numpy(ep["fr96"]).to(device)
+                frhi_ep = torch.from_numpy(ep["fr_hi"]).to(device)
+                if rng.random() < 0.90:
+                    fr96_ep, frhi_ep = _random_hue_augment_episode(fr96_ep, frhi_ep, rng)
+                ac = ep["acts"]; r8 = ep["r8"]; mot = ep["mot24"]; au = ep["auds"]
+                max_t = len(ac) - K
+                ts = rng.choice(max(1, max_t + 1), size=l_ep, replace=(max_t + 1) < l_ep)
+                for t in ts:
+                    p2h_l.append(frhi_ep[max(0, t - 2)])
+                    p1h_l.append(frhi_ep[max(0, t - 1)])
+                    fsh_l.append(frhi_ep[t : t + K + 1])
+                    p296_l.append(fr96_ep[max(0, t - 2)])
+                    p196_l.append(fr96_ep[max(0, t - 1)])
+                    fs96_l.append(fr96_ep[t : t + K + 1])
+                    mot_l.append(mot[t : t + K + 1])
+                    ac_l.append(ac[t : t + K])
+                    r8_l.append(r8[t : t + K])
+                    au_l.append(au[t + 1])
+
+            p2h = torch.stack(p2h_l); p1h = torch.stack(p1h_l); fsh = torch.stack(fsh_l)
+            p296 = torch.stack(p296_l); p196 = torch.stack(p196_l); fs96 = torch.stack(fs96_l)
+            mots = torch.from_numpy(np.stack(mot_l)).to(device)
+            acs = torch.from_numpy(np.stack(ac_l)).long().to(device)
+            r8s = torch.from_numpy(np.stack(r8_l)).to(device)
+            aus = torch.from_numpy(np.stack(au_l)).to(device)
+
+            B = fs96.shape[0]
+            kp_all, _, att_all, _ = model.pose_enc.forward_all(fs96.reshape(-1, 3, 96, 96))
+            kp_all = kp_all.view(B, K + 1, -1)
+            att_all = att_all.view(B, K + 1, model.n_kp, 24, 24)
+            with torch.no_grad():
+                kp_p1, _, _, _ = model.pose_enc.forward_all(p196)
+                kp_p2, _, _, _ = model.pose_enc.forward_all(p296)
+                ee_p1 = model.pose_enc.get_ee_uv(kp_p1).detach()
+
+            active_m = (mots.amax(dim=(2, 3)) > 0.08).float().unsqueeze(-1)
+            m_norm = mots / torch.clamp(mots.amax(dim=(2, 3), keepdim=True), min=1e-4)
+            ee_k = int(model.pose_enc.ee_kp_idx.item())
+            w_list = [3.2 if k == ee_k else 0.55 for k in range(model.n_kp)] if sm_locked else [1.4 for _ in range(model.n_kp)]
+            kp_w = torch.tensor(w_list, dtype=torch.float32, device=device).view(1, 1, model.n_kp)
+            l_fg = -torch.mean(torch.sum(att_all * m_norm[:, :, None, :, :], dim=(-1, -2)) * kp_w * active_m) * 2.6
+            kp_xy = kp_all.view(B, K + 1, model.n_kp, 2)
+            att_p = (att_all / 4.0).clamp(min=1e-6)
+            ent_val = torch.mean(-torch.sum(att_p * torch.log(att_p), dim=(-1, -2)))
+            if sm_locked:
+                others = [k for k in range(model.n_kp) if k != ee_k]
+                ee_ref = kp_xy[:, :, ee_k : ee_k + 1, :].detach()
+                d2_eo = torch.sum((kp_xy[:, :, others, :] - ee_ref) ** 2, dim=-1)
+                d2_oo = torch.sum((kp_xy[:, :, others[0], :] - kp_xy[:, :, others[1], :]) ** 2, dim=-1)
+                l_sep = 0.85 * torch.mean(torch.exp(-d2_eo / 0.06)) + 0.45 * torch.mean(torch.exp(-d2_oo / 0.06))
+                acc_kp = kp_xy[:, 2:, ee_k, :] - 2.0 * kp_xy[:, 1:-1, ee_k, :] + kp_xy[:, :-2, ee_k, :]
+                l_sm = 0.25 * F.mse_loss(acc_kp, torch.zeros_like(acc_kp))
+            else:
+                d2_01 = torch.sum((kp_xy[:, :, 0, :] - kp_xy[:, :, 1, :]) ** 2, dim=-1)
+                d2_02 = torch.sum((kp_xy[:, :, 0, :] - kp_xy[:, :, 2, :]) ** 2, dim=-1)
+                d2_12 = torch.sum((kp_xy[:, :, 1, :] - kp_xy[:, :, 2, :]) ** 2, dim=-1)
+                l_sep = 0.40 * (torch.mean(torch.exp(-d2_01 / 0.06)) + torch.mean(torch.exp(-d2_02 / 0.06)) + torch.mean(torch.exp(-d2_12 / 0.06)))
+                l_sm = 0.0
+
+            ee_all = model.pose_enc.get_ee_uv(kp_all.reshape(-1, model.d_kp)).view(B, K + 1, 2).detach()
+            dkp1_0 = (kp_all[:, 0] - kp_p1).detach()
+            dkp2_0 = (kp_p1 - kp_p2).detach()
+            zd0 = model.dyn_enc(p2h, p1h, fsh[:, 0], ee_all[:, 0], dkp1=dkp1_0, dkp2=dkp2_0, p1_uv=ee_p1)
+            edge_0 = model.dyn_enc.foveated_edge_summary(p1h, fsh[:, 0], ee_all[:, 0], p1_uv=ee_p1)
+            kp_cur, zd_cur = kp_all[:, 0], zd0
+            loss = l_fg + l_sep + 0.14 * ent_val + l_sm + 2.2 * F.mse_loss(model.edge_pred(zd0), edge_0)
+
+            for k in range(K):
+                av = act_lut[acs[:, k]]
+                haz_logit = model.haz_head(torch.cat([zd_cur, av], dim=-1)).squeeze(-1)
+                pos_w = 1.0 + 5.0 * r8s[:, k]
+                loss = loss + (1.4 if k == 0 else 0.7) * torch.mean(pos_w * F.binary_cross_entropy_with_logits(haz_logit, r8s[:, k], reduction="none"))
+                if k == 0:
+                    loss = loss + 0.90 * F.mse_loss(model.aud_head(torch.cat([zd_cur, av], dim=-1)), aus)
+                kp_cur, zd_cur = model.step_latent(kp_cur, zd_cur, av)
+                loss = loss + (1.2 if k == 0 else 0.80) * 8.0 * F.mse_loss(kp_cur, kp_all[:, k + 1])
+                with torch.no_grad():
+                    fp2 = p1h if k == 0 else fsh[:, k - 1]
+                    fp1 = fsh[:, k]
+                    d1_t = (kp_all[:, k + 1] - kp_all[:, k]).detach()
+                    d2_t = dkp1_0 if k == 0 else (kp_all[:, k] - kp_all[:, k - 1]).detach()
+                    zd_t = target_dyn(fp2, fp1, fsh[:, k + 1], ee_all[:, k + 1], dkp1=d1_t, dkp2=d2_t, p1_uv=ee_all[:, k])
+                    edge_k = model.dyn_enc.foveated_edge_summary(fp1, fsh[:, k + 1], ee_all[:, k + 1], p1_uv=ee_all[:, k])
+                loss = loss + (0.9 if k == 0 else 0.65) * _vicreg_dyn_loss(zd_cur, zd_t, zd0 if k == 0 else zd_cur)
+                loss = loss + (1.2 if k == 0 else 0.8) * F.mse_loss(model.edge_pred(zd_cur), edge_k)
+                if k == 0:
+                    zd1_obs = model.dyn_enc(p1h, fsh[:, 0], fsh[:, 1], ee_all[:, 1], dkp1=d1_t, dkp2=dkp1_0, p1_uv=ee_all[:, 0])
+                    inv_in = torch.cat([kp_all[:, 0], zd0, kp_all[:, 1], zd1_obs], dim=-1)
+                    loss = loss + 1.2 * F.cross_entropy(model.inv_dyn(inv_in), acs[:, 0])
+
+            opt.zero_grad(); loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
+            opt.step()
+            with torch.no_grad():
+                for ps, pt in zip(model.dyn_enc.parameters(), target_dyn.parameters()):
+                    pt.data.mul_(0.990).add_(ps.data, alpha=0.010)
+        sched.step()
+
+    final_k = _select_sensorimotor_ee_kp(model, valid_eps[: min(40, len(valid_eps))], device)
+    model.eval()
+    model.pose_enc.ee_kp_idx.fill_(final_k)
+    return model
+
+
+# ==============================================================================
+# Pure Image-Space Scene Parser & Waypoint A* (0% _project_3d, 0% Color Rules)
+# ==============================================================================
+
+
+def parse_image_obstacles_and_occluder(
+    f0_96: np.ndarray,
+    fg_96: np.ndarray,
+    uv_s: Tuple[float, float],
+    uv_g: Tuple[float, float],
+) -> Tuple[List[Tuple[float, float]], Optional[Tuple[float, float]]]:
+    """Pure 2D image-space anomaly parser (0% _project_3d, 0% RGB color thresholds)."""
+    f0 = f0_96.transpose(1, 2, 0)
+    fg = fg_96.transpose(1, 2, 0)
+    med0 = np.median(f0[36:72, 20:76].reshape(-1, 3), axis=0)
+    medg = np.median(fg[36:72, 20:76].reshape(-1, 3), axis=0)
+    anom = np.minimum(np.linalg.norm(f0 - med0, axis=-1), np.linalg.norm(fg - medg, axis=-1))
+    a24 = anom.reshape(24, 4, 24, 4).mean(axis=(1, 3))
+    us = np.linspace(-1.0, 1.0, 24)
+    vs = np.linspace(-1.0, 1.0, 24)
+
+    occ_cols = [c for c in range(3, 21) if float(np.mean(a24[16:19, c])) > 0.22]
+    occ_u_range = (float(us[min(occ_cols)]) - 0.06, float(us[max(occ_cols)]) + 0.06) if len(occ_cols) >= 2 else None
+
+    peaks = []
+    for r in range(8, 16):
+        for c in range(5, 19):
+            u, v = float(us[c]), float(vs[r])
+            if math.hypot(u - uv_s[0], v - uv_s[1]) < 0.24 or math.hypot(u - uv_g[0], v - uv_g[1]) < 0.28:
                 continue
-            st_n = transitions[i + 1][5]
-            ax, ay = ARM_ACTIONS[int(act)]
-            in_d.append(np.array([st[2], st[3], st[4], st[5], ax, ay, 1.0], dtype=np.float64))
-            tgt_d.append(st_n.astype(np.float64) - st.astype(np.float64))
-        Xd = np.stack(in_d, axis=0)
-        Yd = np.stack(tgt_d, axis=0)
-        self.W_dyn_base = np.linalg.solve(Xd.T @ Xd + 0.5 * np.eye(Xd.shape[1]), Xd.T @ Yd)
+            if abs(u - uv_g[0]) < 0.22 and -0.10 < (v - uv_g[1]) < 0.34:
+                continue
+            if occ_u_range is not None and occ_u_range[0] <= u <= occ_u_range[1] and v > -0.10:
+                continue
+            if a24[r, c] > 0.36:
+                peaks.append((u, v, float(a24[r, c])))
+    peaks.sort(key=lambda t: -t[2])
+    obs: List[Tuple[float, float]] = []
+    for u, v, _ in peaks:
+        if all(math.hypot(u - ou, v - ov) > 0.22 for ou, ov in obs):
+            obs.append((u, v))
+        if len(obs) >= 3:
+            break
+    return obs, occ_u_range
 
-        self.rls_accel = OnlineEWRLS(1, 1, forget=0.92, reg=10.0)
-        self.rls_accel.W[0, 0] = 1.0
-        self.rls_slosh = OnlineEWRLS(1, 1, forget=0.90, reg=8.0)
-        self.rls_slosh.W[0, 0] = 1.0
 
-        self.base_spill_rad = 0.38
-        self.curr_spill_rad_est = self.base_spill_rad
+def plan_uv_waypoints(
+    uv_s: Tuple[float, float],
+    uv_g: Tuple[float, float],
+    obs_uv: List[Tuple[float, float]],
+    clr_u: float = 0.215,
+    clr_v: float = 0.155,
+) -> List[Tuple[float, float]]:
+    nx, ny = 25, 25
+    us = np.linspace(-0.82, 0.82, nx)
+    vs = np.linspace(-0.48, 0.55, ny)
+    si = (int(np.argmin(np.abs(us - uv_s[0]))), int(np.argmin(np.abs(vs - uv_s[1]))))
+    gi = (int(np.argmin(np.abs(us - uv_g[0]))), int(np.argmin(np.abs(vs - uv_g[1]))))
+    blk = np.zeros((nx, ny), dtype=bool)
+    soft_c = np.zeros((nx, ny), dtype=np.float64)
+    for ix, u in enumerate(us):
+        for iy, v in enumerate(vs):
+            for ou, ov in obs_uv:
+                de = math.hypot((u - ou) / clr_u, (v - ov) / clr_v)
+                if de < 1.0:
+                    blk[ix, iy] = True
+                elif de < 1.45:
+                    soft_c[ix, iy] += 3.0 * (1.45 - de) ** 2
+    blk[si] = False; blk[gi] = False
+    pq = [(0.0, si)]; gs = {si: 0.0}; par = {}
+    while pq:
+        _, cur = heapq.heappop(pq)
+        if cur == gi:
+            break
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx_i, ny_i = cur[0] + dx, cur[1] + dy
+                if not (0 <= nx_i < nx and 0 <= ny_i < ny) or blk[nx_i, ny_i]:
+                    continue
+                step_d = math.hypot(us[nx_i] - us[cur[0]], vs[ny_i] - vs[cur[1]])
+                tent = gs[cur] + step_d * (1.0 + soft_c[nx_i, ny_i])
+                nxt = (nx_i, ny_i)
+                if tent < gs.get(nxt, 1e12):
+                    gs[nxt] = tent; par[nxt] = cur
+                    heapq.heappush(pq, (tent + math.hypot(us[nx_i] - us[gi[0]], vs[ny_i] - vs[gi[1]]), nxt))
+    if gi not in par:
+        return [uv_g]
+    path = []; cur = gi
+    while cur != si:
+        path.append((float(us[cur[0]]), float(vs[cur[1]])))
+        cur = par[cur]
+    path.reverse()
+    wps = []; last = uv_s
+    for pt in path[:-1]:
+        if math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 0.16:
+            wps.append(pt); last = pt
+    wps.append(uv_g)
+    return wps
 
-        self.ema_surp = 0.018
-        self.cusum_stat = 0.0
-        self.shift_cooldown = 0
+
+def plan_macro_waypoints(
+    start_uv: Tuple[float, float],
+    goal_uv: Tuple[float, float],
+    obstacles_uv: List[Tuple[float, float]],
+    clearance: float = 0.18,
+) -> List[Tuple[float, float]]:
+    """Pure 2D/UV macro A* waypoint alias (0% 3D camera calibration)."""
+    return plan_uv_waypoints(start_uv, goal_uv, obstacles_uv, clr_u=max(0.16, clearance), clr_v=max(0.13, clearance * 0.75))
+
+
+class PureScratchH9H10Agent:
+    """Complete Closed-Loop From-Scratch World Model + H9 Kernel-CME/Howard PI + H10 CUSUM/EWRLS."""
+
+    def __init__(self, model: ScratchWorldModel, eps: List[Dict[str, Any]], enable_h10: bool = True, hi_size: int = 224):
+        self.model = model
+        self.device = next(model.parameters()).device
+        self.hi_size = hi_size
+        self.enable_h10 = bool(enable_h10)
+        self.aud_enc = AudioSpecEncoder()
+        self.act_vecs = np.stack([_act_vec(a) for a in range(len(ARM_ACTIONS))], axis=0)
+        self.ee_idx = int(model.pose_enc.ee_kp_idx.item())
+        self.d_dyn = model.d_dyn
+        self.d_kp = model.d_kp
+
+        X_in_l, Y_dkp_l, Y_dz_l, Zd_l, Zn_l, A_l, Dn_l, Ct_l, Aud_l = [], [], [], [], [], [], [], [], []
+        self.model.eval()
+        with torch.no_grad():
+            for ep in eps:
+                f96 = torch.from_numpy(ep["fr96"]).to(self.device)
+                fhi = torch.from_numpy(ep["fr_hi"]).to(self.device)
+                p1h = torch.cat([fhi[:1], fhi[:-1]], dim=0)
+                p2h = torch.cat([fhi[:2], fhi[:-2]], dim=0)[: len(fhi)]
+                p1_96 = torch.cat([f96[:1], f96[:-1]], dim=0)
+                p2_96 = torch.cat([f96[:2], f96[:-2]], dim=0)[: len(f96)]
+                kp, zd, _ = self.model.encode(p2h, p1h, fhi, f96, p1_96=p1_96, p2_96=p2_96)
+                kp_np = kp.cpu().numpy(); zd_np = zd.cpu().numpy()
+                ac = ep["acts"]; ct = ep["cats"]; au = ep["auds"]
+                for t in range(len(ac)):
+                    av = self.act_vecs[int(ac[t])]
+                    feat = np.concatenate([zd_np[t], av, [1.0]])
+                    Zd_l.append(zd_np[t]); Zn_l.append(zd_np[t + 1])
+                    A_l.append(int(ac[t])); Dn_l.append(bool(t == len(ac) - 1)); Ct_l.append(bool(ct[t]))
+                    Aud_l.append(au[t])
+                    if not ct[t]:
+                        X_in_l.append(feat)
+                        if t + 2 < len(kp_np) and not ct[t + 1]:
+                            Y_dkp_l.append(0.5 * (kp_np[t + 2] - kp_np[t]))
+                        else:
+                            Y_dkp_l.append(kp_np[t + 1] - kp_np[t])
+                        Y_dz_l.append(zd_np[t + 1] - zd_np[t])
+
+        Xm = np.stack(X_in_l)
+        self.W_dkp_base = np.linalg.solve(Xm.T @ Xm + 4.5 * np.eye(Xm.shape[1]), Xm.T @ np.stack(Y_dkp_l))
+        self.W_dz_base = np.linalg.solve(Xm.T @ Xm + 4.5 * np.eye(Xm.shape[1]), Xm.T @ np.stack(Y_dz_l))
+
+        A_zd = np.eye(self.d_dyn) + self.W_dz_base[: self.d_dyn, :].T
+        ev = float(np.max(np.abs(np.linalg.eigvals(A_zd))))
+        if ev > 0.96:
+            self.W_dz_base[: self.d_dyn, :] = (A_zd * (0.96 / ev) - np.eye(self.d_dyn)).T
+
+        Zd_tr = np.stack(Zd_l); Zd_nx = np.stack(Zn_l); A_tr = np.array(A_l)
+        r8_all_l = []
+        for ep in eps:
+            ct_ep = ep["cats"]; Ta = len(ct_ep)
+            for t in range(Ta):
+                r8_all_l.append(max([0.88 ** j for j in range(min(8, Ta - t)) if ct_ep[t + j]] or [0.0]))
+        r8_all = np.array(r8_all_l, dtype=np.float32)
+        self.haz_cpu = copy.deepcopy(self.model.haz_head).cpu()
+        with torch.enable_grad():
+            torch.manual_seed(0)
+            Xht = torch.tensor(np.concatenate([Zd_tr, self.act_vecs[A_tr]], axis=1), dtype=torch.float32)
+            Yht = torch.tensor(r8_all, dtype=torch.float32)
+            pw = 1.0 + 6.0 * Yht
+            self.haz_cpu.train()
+            for _ in range(2):
+                opt_h = torch.optim.AdamW(self.haz_cpu.parameters(), lr=3e-3, weight_decay=1e-2)
+                for _ in range(220):
+                    opt_h.zero_grad()
+                    hl = self.haz_cpu(Xht).squeeze(-1)
+                    hl_loss = torch.mean(pw * F.binary_cross_entropy_with_logits(hl, Yht, reduction="none"))
+                    hl_loss.backward(); opt_h.step()
+            self.haz_cpu.eval()
+
+        _, _, Vt = np.linalg.svd(Zd_nx - Zd_tr, full_matrices=False)
+        self.U_h9 = Vt[:14].T
+        Zds = Zd_tr @ self.U_h9; Zdns = Zd_nx @ self.U_h9
+        cats_idx = np.where(r8_all > 0.65)[0][:48]
+        chosen = list(cats_idx) if len(cats_idx) > 0 else [0]
+        md2 = np.min(np.sum((Zds[:, None, :] - Zds[chosen][None, :, :]) ** 2, axis=2), axis=1)
+        while len(chosen) < 180 and len(chosen) < len(Zds):
+            nx = int(np.argmax(md2)); chosen.append(nx)
+            md2 = np.minimum(md2, np.sum((Zds - Zds[nx][None, :]) ** 2, axis=1))
+        self.C_h9 = Zds[chosen]
+        d2m = np.sum((self.C_h9[:, None, :] - self.C_h9[None, :, :]) ** 2, axis=2)
+        self.s2_h9 = max(0.05, 0.045 * float(np.median(d2m[d2m > 1e-8])))
+
+        N_cme = np.zeros((len(ARM_ACTIONS), len(self.C_h9), len(self.C_h9)))
+        W_cme = np.zeros((len(ARM_ACTIONS), len(self.C_h9)))
+        H_cme = np.zeros((len(ARM_ACTIONS), len(self.C_h9)))
+        Kz = self._kb_batch(Zds); Kzn = self._kb_batch(Zdns)
+        for i in range(len(Zds)):
+            a = int(A_tr[i]); W_cme[a] += Kz[i]
+            if Ct_l[i] or r8_all[i] > 0.72:
+                H_cme[a] += Kz[i] * (1.0 if Ct_l[i] else 0.45)
+            if not Dn_l[i]:
+                N_cme[a] += np.outer(Kz[i], Kzn[i])
+        P_h9 = np.zeros_like(N_cme); H_h9 = np.zeros_like(W_cme)
+        for a in range(len(ARM_ACTIONS)):
+            P_h9[a] = (N_cme[a] + 1e-4 / len(self.C_h9)) / (N_cme[a].sum(axis=1, keepdims=True) + 1e-4)
+            H_h9[a] = np.clip(H_cme[a] / np.maximum(W_cme[a], 1e-2), 0.0, 0.99)
+        pi_s = np.zeros(len(self.C_h9), dtype=int); V_safe = np.zeros(len(self.C_h9)); idx_M = np.arange(len(self.C_h9))
+        for _ in range(5):
+            surv = 1.0 - H_h9[pi_s, idx_M]
+            V_safe = np.linalg.solve(np.eye(len(self.C_h9)) - 0.92 * (surv[:, None] * P_h9[pi_s, idx_M, :]), -28.0 * H_h9[pi_s, idx_M])
+            Qs = np.array([-28.0 * H_h9[a] + 0.92 * (1.0 - H_h9[a]) * (P_h9[a] @ V_safe) for a in range(len(ARM_ACTIONS))]).T
+            pi_s = np.argmax(Qs, axis=1)
+        self.P_h9 = P_h9; self.H_h9 = H_h9; self.V_safe = V_safe
+        self.Q_h9 = np.array([-28.0 * H_h9[a] + 0.92 * (1.0 - H_h9[a]) * (P_h9[a] @ V_safe) for a in range(len(ARM_ACTIONS))])
+
+        Aud_tr = np.stack(Aud_l)
+        dz_norm = np.linalg.norm(Zd_nx - Zd_tr, axis=1, keepdims=True)
+        cmd_m = np.array([math.hypot(*ARM_ACTIONS[a]) for a in A_tr])[:, None]
+        Xa = np.concatenate([Aud_tr, cmd_m, np.ones((len(Aud_tr), 1))], axis=1)
+        self.W_aud_zd = np.linalg.solve(Xa.T @ Xa + 4.0 * np.eye(Xa.shape[1]), Xa.T @ np.linalg.norm(Zd_tr, axis=1, keepdims=True))
+        self.W_aud_dz = np.linalg.solve(Xa.T @ Xa + 4.0 * np.eye(Xa.shape[1]), Xa.T @ dz_norm)
+        safe_aud_m = (~np.array(Ct_l)) & (r8_all < 0.10)
+        self.aud_slo_p95 = float(np.percentile(Aud_tr[safe_aud_m, 18], 94))
+        self.aud_hf_p95 = float(np.percentile(Aud_tr[safe_aud_m, 12], 98)) + 0.03
+
+        vs96 = np.linspace(-1.0, 1.0, 96)
+        base_dvs = []
+        with torch.no_grad():
+            for ep_b in eps[: min(24, len(eps))]:
+                f0 = ep_b["fr96"][0]; fg = ep_b["fr96"][-1]
+                kb0 = self.model.pose_enc.forward_all(torch.from_numpy(f0[None]).to(self.device))[0][0].cpu().numpy()
+                uvb_v = float(kb0[2 * self.ee_idx + 1])
+                d0g = np.linalg.norm(f0 - fg, axis=0)
+                ml = (d0g > 0.22); ml[:24, :] = False; ml[:, 48:] = False
+                ysl, _ = np.where(ml)
+                if len(ysl) >= 6:
+                    base_dvs.append(float(np.percentile(vs96[ysl], 95)) - uvb_v)
+            self.base_kp_dv = float(np.median(base_dvs)) if base_dvs else 0.12
+
+        safe_mask = (~np.array(Ct_l)) & (r8_all < 0.05)
+        self.safe_m = Zd_tr[safe_mask].mean(axis=0)
+        cat_pts = Zd_tr[np.array(Ct_l) | (r8_all > 0.72)]
+        _, _, Vc = np.linalg.svd(cat_pts - self.safe_m[None, :], full_matrices=False)
+        self.U_cat = Vc[:3].T
+        safe_en = np.linalg.norm((Zd_tr[safe_mask] - self.safe_m[None, :]) @ self.U_cat, axis=1)
+        cat_en = np.linalg.norm((Zd_tr[np.array(Ct_l)] - self.safe_m[None, :]) @ self.U_cat, axis=1)
+        self.base_cat_ceil = float(np.percentile(safe_en, 97))
+        if len(cat_en) > 4:
+            self.base_cat_ceil = min(float(np.percentile(safe_en, 98)), 0.92 * float(np.median(cat_en)))
+        self.base_cat_ceil = max(1.45, self.base_cat_ceil)
+        self.cat_ceil = self.base_cat_ceil
+
+        self.rls_acc = OnlineEWRLS(1, 1, forget=0.94, reg=16.0); self.rls_acc.W[0, 0] = 1.0
+        self.rls_slo = OnlineEWRLS(1, 1, forget=0.94, reg=16.0); self.rls_slo.W[0, 0] = 1.0
+        self.risk_gain = 1.0
+        self.ema_res = 0.12
+        self.cusum = 0.0
+        self.cooldown = 0
         self.shift_count = 0
-        self.memory_bank: List[RegimeMemorySlot] = []
-        self.memory_recall_count = 0
+        self.ep_sigma = 0.08
+        self.last_ep_sig: Optional[np.ndarray] = None
+        self.memory: List[LatentRegimeSlot] = []
+        self.memory_recalls = 0
 
-        self.scene_info: Dict[str, Any] = {}
-        self.goal_rgb_ref: Optional[np.ndarray] = None
-        self.waypoints: List[Tuple[float, float]] = []
-        self.wp_idx = 0
-        self.s_belief: Optional[np.ndarray] = None
-        self.p16_prev: Optional[np.ndarray] = None
-        self.motion_hist: List[float] = []
-        self.ep_steps = 0
-        self.last_vis_est = 1.0
-        self.last_occluded = False
-        self.last_obs_surprise = 0.0
-        self.ep_start_vis_sig: Optional[np.ndarray] = None
+        seqs = []
+        for a0 in (0, 1, 2, 4, 6, 7):
+            if a0 in (0, 1, 2, 4):
+                seqs.append([a0] * 10)
+            seqs.append([a0] * 2 + [4] * 3 + [0] * 5)
+            seqs.append([a0] * 3 + [0] * 7)
+            seqs.append([a0] * 2 + [0] * 8)
+            seqs.append([a0, 4, 0, 0, 1, 0, 0, 0, 0, 0])
+            seqs.append([a0, 0, 0, 4, 4, 0, 0, 0, 0, 0])
+            if a0 in (6, 7):
+                seqs.append([a0] * 3 + [1] * 3 + [4] * 2 + [0] * 2)
+                seqs.append([a0] * 4 + [4] * 2 + [1] * 2 + [0] * 2)
+                seqs.append([a0, 4, a0, 4, 1, 1, 4, 0, 0, 0])
+                seqs.append([a0, a0, 1, 1, 4, 0, 0, 0, 0, 0])
+        seqs.extend([
+            [4, 4, 0] * 3 + [0], [1, 4, 0] * 3 + [0], [0, 1, 4, 0, 0, 1, 4, 0, 0, 0],
+            [0, 0, 0, 1, 1, 0, 0, 4, 0, 0], [1, 0, 0, 1, 0, 0, 4, 0, 0, 0],
+            [6, 0, 0, 6, 0, 0, 4, 0, 0, 0], [7, 0, 0, 7, 0, 0, 4, 0, 0, 0],
+            [6, 4, 6, 4, 6, 4, 0, 0, 0, 0], [7, 4, 7, 4, 7, 4, 0, 0, 0, 0],
+            [4, 6, 4, 6, 4, 0, 0, 0, 0, 0], [4, 7, 4, 7, 4, 0, 0, 0, 0, 0],
+            [4, 4, 6, 4, 0, 0, 0, 0, 0, 0], [4, 4, 7, 4, 0, 0, 0, 0, 0, 0],
+            [1, 0, 1, 0, 1, 0, 1, 0, 0, 0], [0, 1, 0, 1, 0, 1, 0, 1, 0, 0],
+            [6, 0, 6, 0, 1, 0, 1, 0, 0, 0], [7, 0, 7, 0, 1, 0, 1, 0, 0, 0],
+            [6, 0, 1, 0, 6, 0, 1, 0, 0, 0], [7, 0, 1, 0, 7, 0, 1, 0, 0, 0],
+            [0, 6, 0, 6, 0, 1, 0, 0, 0, 0], [0, 7, 0, 7, 0, 1, 0, 0, 0, 0],
+            [6, 6, 0, 0, 6, 0, 1, 0, 0, 0], [7, 7, 0, 0, 7, 0, 1, 0, 0, 0],
+            [1, 0, 0, 0, 1, 0, 0, 4, 0, 0], [0, 0, 4, 0, 0, 0, 0, 0, 0, 0],
+        ])
+        self.seqs_arr = np.array(seqs, dtype=np.int64)
+        self.consec_steer = np.array([
+            max((sum(1 for x in row[: k + 1] if x in (6, 7)) - sum(1 for x in row[: k + 1] if x in (0, 4)) for k in range(len(row))), default=0)
+            for row in self.seqs_arr
+        ])
 
-    def _effective_W_dyn(self) -> np.ndarray:
-        W = self.W_dyn_base.copy()
-        a_sc = float(np.clip(self.rls_accel.W[0, 0], 0.70, 1.85))
-        s_sc = float(np.clip(self.rls_slosh.W[0, 0], 0.75, 2.20))
-        eff_slip = max(a_sc, 0.5 * a_sc + 0.5 * s_sc)
-        if eff_slip > 1.15:
-            drag_red = 1.0 / max(1.0, eff_slip)
-            W[0, 2] *= drag_red
-            W[1, 3] *= drag_red
-        W[4:6, 4:6] *= s_sc
+    def _kb_batch(self, Z_mat: np.ndarray) -> np.ndarray:
+        d2 = np.sum((Z_mat[:, None, :] - self.C_h9[None, :, :]) ** 2, axis=2)
+        idx = np.argpartition(d2, 3, axis=1)[:, :4]
+        vals = np.take_along_axis(d2, idx, axis=1)
+        lg = -0.5 * vals / self.s2_h9
+        lg -= lg.max(axis=1, keepdims=True)
+        v = np.exp(lg); v /= v.sum(axis=1, keepdims=True)
+        W = np.zeros((len(Z_mat), len(self.C_h9)))
+        np.put_along_axis(W, idx, v, axis=1)
         return W
 
-    def consolidate_current_regime(self, label: str = "regime") -> None:
-        if not self.enable_memory or self.ep_start_vis_sig is None:
+    def _vis_sig(self, f96: np.ndarray, fhi: torch.Tensor, ee_uv: Tuple[float, float], obs_uv: List[Tuple[float, float]]) -> np.ndarray:
+        t_rgb = np.median(f96[:, 36:72, 20:76].reshape(3, -1), axis=1)
+        crop = self.model.dyn_enc.crop_glimpse(fhi, torch.tensor([[ee_uv[0], ee_uv[1]]], dtype=torch.float32, device=self.device))[0].cpu().numpy()
+        diff_t = np.linalg.norm(crop - t_rgb[:, None, None], axis=0)[8:, :]
+        mask = diff_t > max(0.15, float(np.percentile(diff_t, 78)))
+        ys, xs = np.where(mask)
+        asp = float((ys.max() - ys.min() + 1) / max(1, xs.max() - xs.min() + 1)) if len(xs) > 4 else 1.0
+        return np.concatenate([t_rgb * 5.5, [asp * 5.0, float(len(obs_uv)) * 1.4]])
+
+    def consolidate(self, label: str) -> None:
+        if not self.enable_h10 or not hasattr(self, "ep_sig"):
             return
-        scales = np.array([float(self.rls_accel.W[0, 0]), float(self.rls_slosh.W[0, 0])], dtype=np.float64)
-        for slot in self.memory_bank:
-            if float(np.linalg.norm(slot.visual_sig - self.ep_start_vis_sig)) < 1.1:
-                slot.dyn_scales = 0.5 * slot.dyn_scales + 0.5 * scales
-                slot.spill_rad_est = 0.5 * slot.spill_rad_est + 0.5 * self.curr_spill_rad_est
-                slot.n_episodes += 1
+        acc_g = float(self.rls_acc.W[0, 0]); slo_g = float(self.rls_slo.W[0, 0])
+        for sl in self.memory:
+            if float(np.linalg.norm(sl.sig - self.ep_sig)) < 0.85:
+                sl.acc_gain = 0.5 * sl.acc_gain + 0.5 * acc_g
+                sl.slo_gain = 0.5 * sl.slo_gain + 0.5 * slo_g
+                sl.risk_gain = 0.5 * sl.risk_gain + 0.5 * self.risk_gain
+                sl.cat_ceil = 0.5 * sl.cat_ceil + 0.5 * self.cat_ceil
                 return
-        self.memory_bank.append(
-            RegimeMemorySlot(
-                regime_id=len(self.memory_bank),
-                label=label,
-                visual_sig=self.ep_start_vis_sig.copy(),
-                W_dyn=self._effective_W_dyn(),
-                dyn_scales=scales,
-                spill_rad_est=self.curr_spill_rad_est,
+        self.memory.append(LatentRegimeSlot(label, self.ep_sig.copy(), acc_g, slo_g, self.risk_gain, self.cat_ceil))
+
+    def observe_outcome(self, cat: bool, obs_rgb: Optional[np.ndarray] = None) -> None:
+        if not self.enable_h10 or not cat:
+            return
+        uv_c = self.kp_bel[2 * self.ee_idx : 2 * self.ee_idx + 2]
+        min_od = min([math.hypot(float(uv_c[0]) - ou, float(uv_c[1]) - ov) for ou, ov in self.obs_uv] or [1.0])
+        if min_od < 0.19:
+            self.risk_gain = min(1.50, self.risk_gain + 0.15)
+            return
+        self.risk_gain = min(1.50, self.risk_gain + 0.20)
+        self.cat_ceil = max(1.08, self.cat_ceil * 0.92)
+
+    @torch.no_grad()
+    def start_episode(self, f0_rgb: np.ndarray, gf_rgb: np.ndarray, train_online: bool = False) -> None:
+        f0_96 = _resize_np(f0_rgb, 96); fg_96 = _resize_np(gf_rgb, 96)
+        f0_hi = _resize_np(f0_rgb, self.hi_size)
+        t0_96 = torch.from_numpy(f0_96[None]).to(self.device); tg_96 = torch.from_numpy(fg_96[None]).to(self.device)
+        t0_hi = torch.from_numpy(f0_hi[None]).to(self.device)
+
+        kp0, _, _, _ = self.model.pose_enc.forward_all(t0_96)
+        kpg, _, _, _ = self.model.pose_enc.forward_all(tg_96)
+        self.kp_goal = kpg[0].cpu().numpy()
+        uv_g_kp = tuple(float(x) for x in self.kp_goal[2 * self.ee_idx : 2 * self.ee_idx + 2])
+        kp0_np = kp0[0].cpu().numpy()
+        uv_s_kp = tuple(float(x) for x in kp0_np[2 * self.ee_idx : 2 * self.ee_idx + 2])
+
+        diff_0g = np.linalg.norm(f0_96 - fg_96, axis=0)
+        vs96 = np.linspace(-1.0, 1.0, 96)
+        ml = (diff_0g > 0.22); ml[:24, :] = False; ml[:, 48:] = False
+        ysl, _ = np.where(ml)
+        dv_cur = (float(np.percentile(vs96[ysl], 95)) - uv_s_kp[1]) if len(ysl) >= 6 else self.base_kp_dv
+        self.kp_to_table_v = float(np.clip(dv_cur - self.base_kp_dv, 0.0, 0.15))
+
+        obs_raw, self.occ_u_range = parse_image_obstacles_and_occluder(f0_96, fg_96, uv_s_kp, uv_g_kp)
+        self.obs_uv = [(ou, ov - self.kp_to_table_v) for (ou, ov) in obs_raw]
+        self.uv_goal = uv_g_kp
+        self.wps = plan_uv_waypoints(uv_s_kp, self.uv_goal, self.obs_uv, clr_u=0.215, clr_v=0.155)
+        self.wp_idx = 0
+        self.entered_occ = False
+
+        self.ep_sig = self._vis_sig(f0_96, t0_hi, uv_s_kp, self.obs_uv)
+        self.ep_tall_detected = bool(self.kp_to_table_v > 0.04)
+        same_prev = (self.last_ep_sig is not None and float(np.linalg.norm(self.ep_sig - self.last_ep_sig)) < 1.05)
+        if not same_prev:
+            recalled = False
+            if self.enable_h10 and self.memory:
+                best = min(self.memory, key=lambda s: float(np.linalg.norm(s.sig - self.ep_sig)))
+                if float(np.linalg.norm(best.sig - self.ep_sig)) < 1.05:
+                    self.rls_acc.W[0, 0] = best.acc_gain; self.rls_slo.W[0, 0] = best.slo_gain
+                    self.risk_gain = best.risk_gain; self.cat_ceil = best.cat_ceil
+                    self.memory_recalls += 1
+                    recalled = True
+            if not recalled:
+                if self.memory and train_online:
+                    self.rls_acc.soft_reset(0.25); self.rls_slo.soft_reset(0.25)
+                self.rls_acc.W[0, 0] = 1.0; self.rls_slo.W[0, 0] = 1.0
+                self.risk_gain = 1.0; self.cat_ceil = self.base_cat_ceil
+        self.last_ep_sig = self.ep_sig.copy()
+
+        self.tp2 = t0_hi; self.tp1 = t0_hi; self.tc_hi = t0_hi
+        self.tp2_96 = t0_96; self.tp1_96 = t0_96; self.tc_96 = t0_96
+        _, zd0, _ = self.model.encode(t0_hi, t0_hi, t0_hi, t0_96, p1_96=t0_96, p2_96=t0_96)
+        self.kp_bel = kp0_np.copy()
+        self.dkp_bel = np.zeros(2, dtype=np.float64)
+        self.zd_bel = zd0[0].cpu().numpy().copy()
+        self.mot_hist: List[float] = []
+        self.glob_hist: List[float] = []
+        self.act_hist: List[int] = []
+        self.win_ee_o: List[np.ndarray] = []
+        self.win_ee_b: List[np.ndarray] = []
+        self.prev_act: Optional[int] = None
+        self.last_kp_obs: Optional[np.ndarray] = None
+        self.last_zd_obs: Optional[np.ndarray] = None
+        self.ep_ice_detected = False
+        self.ep_slosh_spike = 0
+        self.ema_slosh_b = 0.45
+        self.prev_aud_16 = 0.0
+
+    @torch.no_grad()
+    def act(self, obs_rgb: np.ndarray, wav_chunk: np.ndarray, train_online: bool = False) -> int:
+        f_hi = torch.from_numpy(_resize_np(obs_rgb, self.hi_size)[None]).to(self.device)
+        f_96 = torch.from_numpy(_resize_np(obs_rgb, 96)[None]).to(self.device)
+        kp_obs_t, zd_obs_t, _ = self.model.encode(self.tp1, self.tc_hi, f_hi, f_96, p1_96=self.tc_96, p2_96=self.tp1_96)
+        kp_obs = kp_obs_t[0].cpu().numpy(); zd_obs = zd_obs_t[0].cpu().numpy()
+
+        aud_f = self.aud_enc.encode(wav_chunk)
+        cmd_m = math.hypot(*ARM_ACTIONS[self.prev_act]) if self.prev_act is not None else 0.0
+        aud_zd_mag = max(0.0, float((np.concatenate([aud_f, [cmd_m, 1.0]]) @ self.W_aud_zd)[0]))
+        if self.prev_act is not None and cmd_m > 0.1 and float(aud_f[12]) > self.aud_hf_p95:
+            self.ep_ice_detected = True
+        slosh_b = float(np.mean(aud_f[6:10]))
+        df16 = float(aud_f[16]) - self.prev_aud_16
+        bump_transient = (
+            self.ep_slosh_spike == 0
+            and self.prev_act is not None
+            and (
+                (self.ep_tall_detected and df16 > 0.14 and float(aud_f[18]) > 0.52 and float(aud_f[16]) > 1.28)
+                or (df16 > 0.22 and float(aud_f[18]) > 0.58)
+                or (df16 > 0.40 and float(aud_f[18]) > 0.48)
             )
         )
+        self.prev_aud_16 = float(aud_f[16])
+        if bump_transient:
+            self.ep_slosh_spike = 3
+            self.ep_sigma = max(self.ep_sigma, 0.20)
+        elif self.ep_slosh_spike > 0:
+            self.ep_slosh_spike -= 1
+        self.ema_slosh_b = 0.85 * self.ema_slosh_b + 0.15 * slosh_b
+        is_fragile = (self.risk_gain > 1.15) or self.ep_ice_detected or self.ep_tall_detected
 
-    def _try_recall_memory(self, vis_sig: np.ndarray) -> bool:
-        if not self.enable_memory or not self.memory_bank:
-            return False
-        best = min(self.memory_bank, key=lambda sl: float(np.linalg.norm(sl.visual_sig - vis_sig)))
-        if float(np.linalg.norm(best.visual_sig - vis_sig)) < 1.1:
-            self.rls_accel.W[0, 0] = best.dyn_scales[0]
-            self.rls_slosh.W[0, 0] = best.dyn_scales[1]
-            self.curr_spill_rad_est = best.spill_rad_est
-            self.memory_recall_count += 1
-            return True
-        return False
+        acc_g = float(np.clip(self.rls_acc.W[0, 0], 0.95, 1.55)) if self.enable_h10 else 1.0
+        slo_g = float(np.clip(self.rls_slo.W[0, 0], 0.96, 1.50)) if self.enable_h10 else 1.0
+        if self.ep_ice_detected:
+            acc_g = max(acc_g, 1.42); slo_g = max(slo_g, 1.42)
+        ee_sl = slice(2 * self.ee_idx, 2 * self.ee_idx + 2)
+        ee_u, ee_v = float(self.kp_bel[2 * self.ee_idx]), float(self.kp_bel[2 * self.ee_idx + 1])
+        u_obs = float(kp_obs[2 * self.ee_idx])
+        glob_diff = float(torch.mean(torch.abs(f_96[:, :, 28:, :] - self.tc_96[:, :, 28:, :])).item())
 
-    def start_episode(
-        self,
-        obs0_rgb: np.ndarray,
-        goal_rgb: np.ndarray,
-        p16_0: np.ndarray,
-        audio0: Optional[np.ndarray] = None,
-    ) -> None:
-        self.goal_rgb_ref = goal_rgb.copy()
-        self.scene_info = parse_visual_scene_costmap(obs0_rgb, goal_rgb)
-        feat0 = spatial_invariant_patch_feat(p16_0, p16_0)
-        sx_d, sy_d = self.scene_info["start_xy"]
-        s0_est = np.array([sx_d, sy_d, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
-        self.s_belief = s0_est.copy()
-        self.p16_prev = p16_0.copy()
-        self.motion_hist = []
-        self.ep_steps = 0
-        self.last_vis_est = 1.0
-        self.last_occluded = False
+        if self.prev_act is not None:
+            av = self.act_vecs[self.prev_act]
+            xf = np.concatenate([self.zd_bel, av, [1.0]])
+            kp_pr = np.clip(self.kp_bel + acc_g * (xf @ self.W_dkp_base), -1.05, 1.05)
+            zd_pr = self.zd_bel + slo_g * (xf @ self.W_dz_base)
 
-        H, W = obs0_rgb.shape[:2]
-        t_rgb = np.median(obs0_rgb[int(0.35 * H) : int(0.82 * H), int(0.15 * W) : int(0.85 * W)].reshape(-1, 3), axis=0) / 255.0
-        br0 = obs0_rgb[:, :, 2].astype(np.int32) - obs0_rgb[:, :, 0].astype(np.int32)
-        ys_w, xs_w = np.where(br0 > 115)
-        aspect = float((ys_w.max() - ys_w.min() + 1) / max(1, xs_w.max() - xs_w.min() + 1)) if len(xs_w) > 4 else 1.0
-        n_obs = len(self.scene_info["obstacles"])
-        shape_code = 2.5 if aspect > 0.92 else (-2.5 if aspect < 0.52 else 0.0)
-        obs_code = 2.0 if n_obs >= 2 else 0.0
-        vis_sig = np.concatenate([t_rgb * 5.0, [shape_code, obs_code], feat0[:32] * 0.6])
-        self.ep_start_vis_sig = vis_sig
-
-        recalled = False
-        if self.enable_h10 and self.enable_memory:
-            recalled = self._try_recall_memory(vis_sig)
-        if not recalled and self.memory_bank:
-            min_d = min(float(np.linalg.norm(sl.visual_sig - vis_sig)) for sl in self.memory_bank)
-            if min_d >= 1.1:
-                self.rls_accel.soft_reset(0.25)
-                self.rls_slosh.soft_reset(0.25)
-                self.rls_accel.W[0, 0] = 1.0
-                self.rls_slosh.W[0, 0] = 1.0
-                self.curr_spill_rad_est = self.base_spill_rad
-
-        self.waypoints = plan_macro_waypoints(
-            (float(s0_est[0]), float(s0_est[1])),
-            self.scene_info["goal_xy"],
-            self.scene_info["obstacles"],
-            clearance=0.138,
-        )
-        self.wp_idx = 0
-
-    def _estimate_visual_reliability(self, p16_curr: np.ndarray, s_pred: np.ndarray) -> Tuple[float, bool]:
-        assert self.p16_prev is not None
-        dp = np.linalg.norm(p16_curr.astype(np.float64) - self.p16_prev.astype(np.float64), axis=1)
-        cur_m = float(np.mean(np.sort(dp)[-20:]))
-        vis_ratio = 1.0
-        if len(self.motion_hist) >= 3:
-            ref_m = max(1.2, float(np.percentile(self.motion_hist[-10:], 75)))
-            if cur_m < 0.30 * ref_m and math.hypot(s_pred[2], s_pred[3]) > 0.08:
-                vis_ratio = max(0.08, cur_m / ref_m)
-
-        occ_r = self.scene_info.get("occluder_x_range")
-        in_barrier = bool(occ_r is not None and (occ_r[0] <= s_pred[0] <= occ_r[1]) and (s_pred[1] >= 0.34))
-        if in_barrier:
-            vis_ratio = min(vis_ratio, 0.12)
-
-        occluded = (vis_ratio < 0.40) or in_barrier
-        self.motion_hist.append(cur_m)
-        return vis_ratio, occluded
-
-    def update_belief(
-        self,
-        p16_curr: np.ndarray,
-        audio_feat: np.ndarray,
-        prev_action: Optional[int],
-        obs_rgb: Optional[np.ndarray] = None,
-    ) -> np.ndarray:
-        assert self.s_belief is not None and self.p16_prev is not None
-        feat_vis = spatial_invariant_patch_feat(p16_curr, self.p16_prev)
-        s_vis = np.append(feat_vis, 1.0) @ self.W_vis_state
-
-        if prev_action is None:
-            self.p16_prev = p16_curr.copy()
-            return self.s_belief
-
-        W_dyn = self._effective_W_dyn()
-        ax, ay = ARM_ACTIONS[int(prev_action)]
-        df = np.array([self.s_belief[2], self.s_belief[3], self.s_belief[4], self.s_belief[5], ax, ay, 1.0])
-        s_pred = self.s_belief + (df @ W_dyn)
-
-        vis_rel, occluded = self._estimate_visual_reliability(p16_curr, s_pred)
-        self.last_vis_est = vis_rel
-        self.last_occluded = occluded
-
-        cmd_m = math.hypot(ax, ay)
-        aud_speed = max(0.0, float((np.concatenate([audio_feat, [cmd_m, 1.0]]) @ self.W_aud_speed)[0]))
-        aud_tdot = max(0.0, float((np.concatenate([audio_feat[self.slosh_aud_cols], [cmd_m, 1.0]]) @ self.W_aud_slosh)[0]))
-
-        if occluded:
-            s_new = s_pred.copy()
-            if self.enable_audio:
-                sp_pr = math.hypot(s_new[2], s_new[3])
-                if sp_pr > 0.05 and aud_speed > 0.02:
-                    blend_sp = 0.65 * sp_pr + 0.35 * aud_speed
-                    s_new[2] *= blend_sp / sp_pr
-                    s_new[3] *= blend_sp / sp_pr
-                if aud_tdot > 0.06 or abs(s_new[5]) > 0.05:
-                    sgn = 1.0 if abs(s_new[5]) < 1e-3 else math.copysign(1.0, s_new[5])
-                    s_new[5] = sgn * (0.50 * abs(s_new[5]) + 0.50 * aud_tdot)
-        else:
-            loc_xy = locate_moving_glass_xy(obs_rgb, self.goal_rgb_ref, s_pred) if (obs_rgb is not None and self.goal_rgb_ref is not None) else None
-            if loc_xy is not None:
-                vx_vis = (loc_xy[0] - self.s_belief[0]) / 0.08
-                vy_vis = (loc_xy[1] - self.s_belief[1]) / 0.08
-                s_new = np.array([
-                    0.35 * s_pred[0] + 0.65 * loc_xy[0],
-                    0.35 * s_pred[1] + 0.65 * loc_xy[1],
-                    0.55 * s_pred[2] + 0.45 * vx_vis,
-                    0.55 * s_pred[3] + 0.45 * vy_vis,
-                    0.72 * s_pred[4] + 0.28 * s_vis[4],
-                    0.72 * s_pred[5] + 0.28 * s_vis[5],
-                ], dtype=np.float64)
+            in_occ_bel = bool(self.occ_u_range is not None and self.occ_u_range[0] <= ee_u <= self.occ_u_range[1] and ee_v > -0.25)
+            if in_occ_bel:
+                self.entered_occ = True
+            going_left = bool(self.uv_goal[0] < ee_u - 0.10)
+            if self.occ_u_range is None:
+                obs_outside = False
+            elif self.entered_occ:
+                obs_outside = bool(
+                    (u_obs < self.occ_u_range[0] - 0.025 and ee_u < self.occ_u_range[1] - 0.08)
+                    if going_left
+                    else (u_obs > self.occ_u_range[1] + 0.025 and ee_u > self.occ_u_range[0] + 0.08)
+                ) and (glob_diff > 0.003)
             else:
-                s_new = np.array([
-                    0.55 * s_pred[0] + 0.45 * s_vis[0],
-                    0.55 * s_pred[1] + 0.45 * s_vis[1],
-                    0.70 * s_pred[2] + 0.30 * s_vis[2],
-                    0.70 * s_pred[3] + 0.30 * s_vis[3],
-                    0.72 * s_pred[4] + 0.28 * s_vis[4],
-                    0.72 * s_pred[5] + 0.28 * s_vis[5],
-                ], dtype=np.float64)
-            if self.enable_audio and abs(s_new[5]) > 0.05:
-                s_new[5] = math.copysign(0.82 * abs(s_new[5]) + 0.18 * aud_tdot, s_new[5])
+                obs_outside = bool((u_obs > self.occ_u_range[1] + 0.03) if going_left else (u_obs < self.occ_u_range[0] - 0.03)) and (glob_diff > 0.003)
+            vis_drop = bool(len(self.glob_hist) >= 3 and glob_diff < 0.26 * max(0.004, float(np.percentile(self.glob_hist[-8:], 75))))
+            occluded = (in_occ_bel and not obs_outside) or vis_drop
 
-        self.s_belief = s_new
-        self.p16_prev = p16_curr.copy()
-        return s_new
+            if occluded:
+                self.kp_bel = kp_pr
+                self.zd_bel = zd_pr
+                cur_mag = float(np.linalg.norm(self.zd_bel))
+                if cur_mag > 0.2 and aud_zd_mag > cur_mag * 1.1:
+                    self.zd_bel *= (0.65 * cur_mag + 0.35 * aud_zd_mag) / cur_mag
+                self.win_ee_o.clear(); self.win_ee_b.clear()
+            else:
+                self.glob_hist.append(glob_diff)
+                kp_gated = kp_pr + np.clip(kp_obs - kp_pr, -0.15, 0.15)
+                res = float(np.linalg.norm(kp_gated[ee_sl] - kp_pr[ee_sl]))
+                self.ep_sigma = 0.85 * self.ep_sigma + 0.15 * min(0.24, res)
+                if self.enable_h10 and train_online and self.last_zd_obs is not None:
+                    xf_o = np.concatenate([self.last_zd_obs, av, [1.0]])
+                    self.win_ee_o.append(kp_gated[ee_sl] - self.last_kp_obs[ee_sl])
+                    self.win_ee_b.append((xf_o @ self.W_dkp_base)[ee_sl])
+                    if len(self.win_ee_o) >= 4:
+                        do4 = np.sum(self.win_ee_o[-4:], axis=0)
+                        db4 = np.sum(self.win_ee_b[-4:], axis=0)
+                        err4 = float(np.linalg.norm(do4 - acc_g * db4))
+                        self.ema_res = 0.88 * self.ema_res + 0.12 * min(err4, 0.5)
+                        if self.cooldown > 0:
+                            self.cooldown -= 1
+                        elif err4 > max(0.18, 2.2 * self.ema_res):
+                            self.cusum += (err4 - 1.5 * self.ema_res)
+                            if self.cusum > 0.35:
+                                self.rls_acc.soft_reset(0.28); self.rls_slo.soft_reset(0.28)
+                                self.cusum = 0.0; self.cooldown = 16; self.shift_count += 1
+                        else:
+                            self.cusum = max(0.0, 0.85 * self.cusum)
+                        bn2 = float(np.dot(db4, db4))
+                        if bn2 > 0.005:
+                            self.rls_acc.update(np.array([1.0]), np.array([float(np.clip(np.dot(do4, db4) / bn2, 0.92, 1.55))]))
+                    dz_b = xf_o @ self.W_dz_base; dz_o = zd_obs - self.last_zd_obs
+                    if abs(ARM_ACTIONS[self.prev_act][0]) > 0.5 and np.dot(dz_b, dz_b) > 0.20:
+                        self.rls_slo.update(np.array([1.0]), np.array([float(np.clip(np.dot(dz_o, dz_b) / np.dot(dz_b, dz_b), 0.95, 1.50))]))
+                self.kp_bel = (0.15 * kp_pr + 0.85 * kp_gated) if obs_outside else (0.35 * kp_pr + 0.65 * kp_gated)
+                self.zd_bel = 0.25 * zd_pr + 0.75 * zd_obs
+            self.last_kp_obs = self.kp_bel.copy(); self.last_zd_obs = zd_obs
+        else:
+            self.kp_bel = kp_obs; self.zd_bel = zd_obs
+            self.last_kp_obs = kp_obs; self.last_zd_obs = zd_obs
 
-    def act(
-        self,
-        p16_curr: np.ndarray,
-        audio_feat: np.ndarray,
-        prev_action: Optional[int] = None,
-        obs_rgb: Optional[np.ndarray] = None,
-    ) -> int:
-        s0 = self.update_belief(p16_curr, audio_feat, prev_action, obs_rgb=obs_rgb)
+        acc_g = float(np.clip(self.rls_acc.W[0, 0], 0.95, 1.55)) if self.enable_h10 else 1.0
+        slo_g = float(np.clip(self.rls_slo.W[0, 0], 0.96, 1.50)) if self.enable_h10 else 1.0
+        if self.ep_ice_detected:
+            acc_g = max(acc_g, 1.42); slo_g = max(slo_g, 1.42)
+        eff_rg = min(1.45, self.risk_gain * (1.0 + 0.15 * max(0.0, slo_g - 1.12) + 0.12 * max(0.0, acc_g - 1.22)))
 
-        while self.wp_idx < len(self.waypoints) - 1:
-            wx, wy = self.waypoints[self.wp_idx]
-            if math.hypot(s0[0] - wx, s0[1] - wy) < 0.085:
+        uv_c = self.kp_bel[ee_sl]
+        tg = np.array(self.uv_goal, dtype=np.float64)
+        going_left_wp = bool(tg[0] < uv_c[0] - 0.10)
+        while self.wp_idx < len(self.wps) - 1:
+            tw_x, tw_y = self.wps[self.wp_idx]
+            if going_left_wp:
+                passed_x = (uv_c[0] < tw_x - 0.03) and all(ou > uv_c[0] + 0.04 for ou, _ in self.obs_uv)
+            else:
+                passed_x = (uv_c[0] > tw_x + 0.03) and all(ou < uv_c[0] - 0.04 for ou, _ in self.obs_uv)
+            if math.hypot(uv_c[0] - tw_x, uv_c[1] - tw_y) < 0.135 or passed_x:
                 self.wp_idx += 1
             else:
                 break
-        target_wp = self.waypoints[self.wp_idx]
-        goal_xy = self.scene_info["goal_xy"]
-        obstacles = self.scene_info["obstacles"]
-        dist_goal = math.hypot(s0[0] - goal_xy[0], s0[1] - goal_xy[1])
+        tw = np.array(self.wps[self.wp_idx], dtype=np.float64)
+        dist_goal_cur = float(np.linalg.norm(uv_c - tg))
+        near_obs_c = any((ou - uv_c[0]) > -0.05 and math.hypot((uv_c[0] - ou) / 0.215, (uv_c[1] - ov) / 0.155) < 1.35 for ou, ov in self.obs_uv)
+        obs_blocked_ahead = any(0.0 < (ou - uv_c[0]) < 0.34 and abs(uv_c[1] - ov) < 0.155 for ou, ov in self.obs_uv)
+        past_all_obs = all(uv_c[0] < ou - 0.05 for ou, _ in self.obs_uv) if going_left_wp else all(uv_c[0] > ou + 0.06 for ou, _ in self.obs_uv)
+        du_cur = float((np.concatenate([self.zd_bel, self.act_vecs[0], [1.0]]) @ self.W_dkp_base)[2 * self.ee_idx])
 
-        H = 10
-        cand_seqs: List[List[int]] = []
-        for a0 in range(len(ARM_ACTIONS)):
-            cand_seqs.append([a0] * H)
-            cand_seqs.append([a0] * 3 + [0] * (H - 3))
-            cand_seqs.append([a0] * 2 + [4] * 3 + [0] * (H - 5))
-            cand_seqs.append([a0] * 3 + [5] * 2 + [0] * (H - 5))
-            cand_seqs.append([a0, 4, 0, 0, 1, 0, 0, 0, 0, 0])
-            cand_seqs.append([a0, 0, 0, 4, 4, 0, 0, 0, 0, 0])
-            if a0 in (6, 7):
-                cand_seqs.append([a0] * 4 + [1, 1, 4, 0, 0, 0])
-                cand_seqs.append([a0] * 3 + [4, 4, 0, 0, 0, 0, 0])
-                cand_seqs.append([a0] * 2 + [1] * 4 + [4, 0, 0, 0])
-                cand_seqs.append([a0, a0, 0, 0, 1, 1, 4, 0, 0, 0])
-                cand_seqs.append([a0, 4, a0, 4, 0, 0, 0, 0, 0, 0])
-                cand_seqs.append([a0, 5, a0, 5, 0, 0, 0, 0, 0, 0])
-        cand_seqs.extend([
-            [4, 4, 0, 0, 0, 0, 0, 0, 0, 0],
-            [5, 4, 0, 0, 0, 0, 0, 0, 0, 0],
-            [1, 4, 0, 0, 1, 4, 0, 0, 0, 0],
-            [0, 1, 0, 4, 0, 0, 0, 0, 0, 0],
-        ])
+        C = len(self.seqs_arr)
+        kp_c = np.repeat(self.kp_bel[None], C, axis=0)
+        zd_c = np.repeat(self.zd_bel[None], C, axis=0)
+        zd_hi = zd_c.copy()
+        tail_mult = 1.0 + 1.35 * float(self.ep_sigma)
+        ones_c = np.ones((C, 1), dtype=np.float64)
 
-        _, ep_var = self.rls_slosh.predict(np.array([1.0]))
-        ep_sigma = min(0.22, math.sqrt(ep_var) * 0.18)
-        s_sc = float(np.clip(self.rls_slosh.W[0, 0], 0.75, 2.20))
-        factor = 0.65 if (s_sc > 1.25 and self.curr_spill_rad_est > 0.32) else (0.76 if s_sc > 1.25 else 0.80)
-        spill_lim = self.curr_spill_rad_est * factor
+        zd_nom_all = np.zeros((C, 10, self.d_dyn), dtype=np.float32)
+        zd_hi_all = np.zeros((C, 10, self.d_dyn), dtype=np.float32)
+        kp_traj = np.zeros((C, 10, 2), dtype=np.float64)
+        dkp_traj = np.zeros((C, 10, 2), dtype=np.float64)
+        zd_traj = np.zeros((C, 10, self.d_dyn), dtype=np.float64)
+        zd_hi_traj = np.zeros((C, 10, self.d_dyn), dtype=np.float64)
+        for h in range(10):
+            a_col = self.seqs_arr[:, h]
+            av_m = self.act_vecs[a_col]
+            zd_nom_all[:, h] = zd_c; zd_hi_all[:, h] = zd_hi
+            xf = np.concatenate([zd_c, av_m, ones_c], axis=1)
+            xf_hi = np.concatenate([zd_hi, av_m, ones_c], axis=1)
+            dkp = acc_g * (xf @ self.W_dkp_base)
+            kp_c = kp_c + dkp
+            zd_c = zd_c + slo_g * (xf @ self.W_dz_base)
+            zd_hi = zd_hi + (tail_mult * slo_g) * (xf_hi @ self.W_dz_base)
+            kp_traj[:, h] = kp_c[:, ee_sl]; dkp_traj[:, h] = dkp[:, ee_sl]
+            zd_traj[:, h] = zd_c; zd_hi_traj[:, h] = zd_hi
 
-        W_dyn = self._effective_W_dyn()
-        best_score = -1e12
-        best_a0 = 0
+        av_all = self.act_vecs[self.seqs_arr]
+        haz_in_n = torch.from_numpy(np.concatenate([zd_nom_all, av_all], axis=-1).reshape(C * 10, -1))
+        haz_in_h = torch.from_numpy(np.concatenate([zd_hi_all, av_all], axis=-1).reshape(C * 10, -1))
+        r_nom_all = torch.sigmoid(self.haz_cpu(haz_in_n)).squeeze(-1).numpy().reshape(C, 10) * eff_rg
+        r_hi_all = torch.sigmoid(self.haz_cpu(haz_in_h)).squeeze(-1).numpy().reshape(C, 10) * eff_rg
 
-        for seq in cand_seqs:
-            s = s0.copy()
-            s_hi = s0.copy()
-            disc = 1.0
-            ret_nom = 0.0
-            ret_tail = 0.0
-            crashed_nom = False
-            crashed_tail = False
+        ret_nom = np.zeros(C, dtype=np.float64)
+        ret_tail = np.zeros(C, dtype=np.float64)
+        disc = 1.0
+        crashed = np.zeros(C, dtype=bool)
+        crashed_hi = np.zeros(C, dtype=bool)
+        v_align_w = 14.0 if past_all_obs else 0.0
 
-            for h in range(H):
-                a = seq[h]
-                ax, ay = ARM_ACTIONS[a]
-                df = np.array([s[2], s[3], s[4], s[5], ax, ay, 1.0])
-                s = s + (df @ W_dyn)
+        for h in range(10):
+            a_col = self.seqs_arr[:, h]
+            r_prob = r_nom_all[:, h]
+            r_prob_hi = r_hi_all[:, h]
+            q_h9 = np.sum(self._kb_batch(zd_nom_all[:, h] @ self.U_h9) * self.Q_h9[a_col], axis=1)
 
-                df_h = np.array([s_hi[2], s_hi[3], s_hi[4], s_hi[5], ax, ay, 1.0])
-                ds_h = df_h @ W_dyn
-                ds_h[4:6] *= 1.0 + 1.4 * ep_sigma
-                s_hi = s_hi + ds_h
+            uv_h = kp_traj[:, h]; duv = dkp_traj[:, h]
+            d_w = np.linalg.norm(uv_h - tw[None, :], axis=1)
+            d_g = np.linalg.norm(uv_h - tg[None, :], axis=1)
+            v_err = np.abs(uv_h[:, 1] - tg[1])
+            over_u = 30.0 * np.maximum(0.0, uv_h[:, 0] - (tg[0] + 0.02))
+            sp_u = np.linalg.norm(duv, axis=1)
+            cp_n = np.linalg.norm((zd_traj[:, h] - self.safe_m[None, :]) @ self.U_cat, axis=1)
+            cp_hi = np.linalg.norm((zd_hi_traj[:, h] - self.safe_m[None, :]) @ self.U_cat, axis=1)
 
-                for st_cur, is_tail in ((s, False), (s_hi, True)):
-                    gx, gy, vx, vy, th, _ = st_cur
-                    hit_obs = any(math.hypot(gx - ox, gy - oy) < 0.105 for ox, oy in obstacles)
-                    out_b = gx < 0.09 or gx > 0.91 or gy < 0.16 or gy > 0.88
-                    spilled = abs(th) >= spill_lim
-                    if hit_obs or out_b or spilled:
-                        if is_tail:
-                            crashed_tail = True
-                        else:
-                            crashed_nom = True
+            obs_p = np.zeros(C); hit_obs = np.zeros(C, dtype=bool)
+            for ou, ov in self.obs_uv:
+                od_ell = np.hypot((uv_h[:, 0] - ou) / 0.215, (uv_h[:, 1] - ov) / 0.155)
+                hit_obs |= (od_ell < 1.0)
+                obs_p += 18.0 * np.maximum(0.0, 1.32 - od_ell) ** 2
+            out_b = (uv_h[:, 0] < min(-0.82, tg[0] - 0.14)) | (uv_h[:, 0] > max(0.75, tg[0] + 0.14)) | (uv_h[:, 1] < -0.48) | (uv_h[:, 1] > 0.58)
+            crashed |= hit_obs | out_b | (r_prob > 0.34) | (cp_n > self.cat_ceil)
+            crashed_hi |= hit_obs | out_b | (r_prob_hi > 0.31) | (cp_hi > self.cat_ceil - 0.10)
 
-                d_wp = math.hypot(s[0] - target_wp[0], s[1] - target_wp[1])
-                d_gl = math.hypot(s[0] - goal_xy[0], s[1] - goal_xy[1])
-                sp = math.hypot(s[2], s[3])
-                min_obs_d = min([math.hypot(s[0] - ox, s[1] - oy) for ox, oy in obstacles] or [1.0])
-                obs_pen = 8.0 * max(0.0, 0.145 - min_obs_d) ** 2 / 0.01
+            max_sp = np.where(d_g < 0.20, 0.017, np.where((dist_goal_cur < 0.30) | near_obs_c, 0.022, 0.032))
+            if is_fragile:
+                max_sp = np.where(d_g < 0.22, 0.012, 0.018) if self.ep_ice_detected else np.where(d_g < 0.20, 0.016, 0.025)
+            speed_p = 46.0 * np.maximum(0.0, sp_u - max_sp)
+            cmd_p = np.where(a_col == 2, 16.0, 0.0) if (is_fragile and self.ep_slosh_spike == 0) else 0.0
+            risk_p = 24.0 * np.maximum(0.0, r_prob - 0.10) + 12.0 * (r_prob ** 2) + 6.0 * np.maximum(0.0, cp_n - (self.cat_ceil - 0.30)) ** 2
+            risk_hi_p = 28.0 * np.maximum(0.0, r_prob_hi - 0.09) + 14.0 * (r_prob_hi ** 2) + 8.0 * np.maximum(0.0, cp_hi - (self.cat_ceil - 0.40)) ** 2
+            arr_b = np.where((d_g < 0.095) & (sp_u < 0.020) & (~crashed), 6.0, 0.0)
 
-                sl_ratio = abs(s[4]) / max(spill_lim, 0.14)
-                slosh_pen = 0.14 * (sl_ratio ** 2) + 15.0 * (max(0.0, sl_ratio - 0.65) ** 2)
+            ret_nom += disc * (-8.5 * d_w - 3.5 * d_g - v_align_w * v_err - over_u - obs_p - speed_p - cmd_p - risk_p + 0.35 * q_h9 + arr_b - 32.0 * crashed)
+            ret_tail += disc * (-8.5 * d_w - 3.5 * d_g - v_align_w * v_err - over_u - obs_p - speed_p - cmd_p - risk_hi_p + 0.35 * q_h9 - 36.0 * crashed_hi)
+            disc *= 0.94
 
-                max_sp = 0.20 if d_gl < 0.12 else (0.32 if dist_goal < 0.18 else 0.44)
-                speed_pen = 2.8 * max(0.0, sp - max_sp)
+        tot = 0.72 * ret_nom + 0.28 * ret_tail
+        tot = np.where(self.consec_steer > 5, tot - 60.0, tot)
+        if self.prev_act is None:
+            tot = np.where(self.seqs_arr[:, 0] == 2, tot - 15.0, tot)
+        if is_fragile:
+            if self.ep_slosh_spike == 3:
+                tot = np.where(self.seqs_arr[:, 0] == 6, tot + 35.0, np.where(self.seqs_arr[:, 0] == 4, tot - 40.0, tot))
+            elif self.ep_slosh_spike > 0:
+                tot = np.where(np.isin(self.seqs_arr[:, 0], [2, 4]), tot - 30.0, tot)
+            else:
+                tot = np.where(self.seqs_arr[:, 0] == 2, tot - 40.0, tot)
+                if self.prev_act in (1, 2) and dist_goal_cur > 0.16 and du_cur > 0.008:
+                    tot = np.where(np.isin(self.seqs_arr[:, 0], [1, 2]), tot - 18.0, tot)
+                if self.ep_ice_detected and self.prev_act == 4:
+                    tot = np.where(self.seqs_arr[:, 0] == 4, tot - 45.0, tot)
+                if dist_goal_cur < 0.12 and abs(du_cur) < 0.015:
+                    tot = np.where(self.seqs_arr[:, 0] == 0, tot + 12.0, tot)
+        if dist_goal_cur < 0.24 and self.ep_slosh_spike == 0:
+            tot = np.where(self.seqs_arr[:, 0] == 2, tot - 28.0, tot)
+        if uv_c[0] > tg[0] + 0.005 and du_cur > 0.003 and self.ep_slosh_spike == 0 and (not is_fragile):
+            tot = np.where(self.seqs_arr[:, 0] == 4, tot + 14.0, tot)
+        if obs_blocked_ahead and du_cur > 0.012:
+            tot = np.where(np.isin(self.seqs_arr[:, 0], [1, 2]), tot - 12.0, tot)
+        if (du_cur < (0.012 if is_fragile else 0.006)) and uv_c[0] < tg[0] + 0.02 and self.ep_slosh_spike == 0:
+            tot = np.where(self.seqs_arr[:, 0] == 4, tot - 45.0, tot)
+        if going_left_wp and len(self.act_hist) >= 1 and self.act_hist[-1] == 4:
+            tot = np.where(self.seqs_arr[:, 0] == 4, tot - 55.0, tot)
+        max_rep = 2 if is_fragile else 3
+        if len(self.act_hist) >= max_rep and len(set(self.act_hist[-max_rep:])) == 1 and self.act_hist[-1] in (2, 4):
+            tot = np.where(self.seqs_arr[:, 0] == self.act_hist[-1], tot - 50.0, tot)
+        max_lat = 4 if (self.ep_tall_detected and not self.ep_ice_detected) else (2 if self.ep_ice_detected else 3)
+        if len(self.act_hist) >= max_lat and len(set(self.act_hist[-max_lat:])) == 1 and self.act_hist[-1] in (6, 7):
+            tot = np.where(self.seqs_arr[:, 0] == self.act_hist[-1], tot - 45.0, tot)
 
-                step_r = -10.0 * d_wp - 4.0 * d_gl - obs_pen - slosh_pen - speed_pen
-                if d_gl <= 0.082 and sp < 0.28 and abs(s[4]) < 0.65 * spill_lim:
-                    step_r += 6.0
-                if crashed_nom:
-                    step_r -= 32.0
-                ret_nom += disc * step_r
+        best_a = int(self.seqs_arr[int(np.argmax(tot)), 0])
+        self.act_hist.append(best_a)
+        self.tp2, self.tp1, self.tc_hi = self.tp1, self.tc_hi, f_hi
+        self.tp2_96, self.tp1_96, self.tc_96 = self.tp1_96, self.tc_96, f_96
+        self.prev_act = best_a
+        return best_a
 
-                sl_ratio_t = abs(s_hi[4]) / max(spill_lim, 0.14)
-                slosh_pen_t = 0.18 * (sl_ratio_t ** 2) + 18.0 * (max(0.0, sl_ratio_t - 0.62) ** 2)
-                d_wp_t = math.hypot(s_hi[0] - target_wp[0], s_hi[1] - target_wp[1])
-                tail_r = -10.0 * d_wp_t - 4.0 * math.hypot(s_hi[0] - goal_xy[0], s_hi[1] - goal_xy[1]) - obs_pen - slosh_pen_t
-                if crashed_tail:
-                    tail_r -= 36.0
-                ret_tail += disc * tail_r
-                disc *= 0.94
 
-            score = 0.72 * ret_nom + 0.28 * ret_tail
-            if score > best_score:
-                best_score = score
-                best_a0 = seq[0]
+HierarchicalH9H10ArmAgent = PureScratchH9H10Agent
 
-        self.ep_steps += 1
-        return int(best_a0)
 
-    def observe(
+# ==============================================================================
+# O(1) Neural Mixture Density Network for Multimodal 3D Ball & Ramp Prediction
+# ==============================================================================
+
+
+def extract_scratch_ramp_episode(frames: np.ndarray, auds: np.ndarray) -> Tuple[np.ndarray, Optional[Tuple[float, float]]]:
+    """Extract pure from-scratch 28-d ball+motion+audio latent per frame (0% DINOv2, 0% _project_3d)."""
+    T = len(frames)
+    arr = np.stack([_resize_np(f, 64) for f in frames], axis=0)
+    ep_med = np.median(arr, axis=0, keepdims=True)
+    diff = np.linalg.norm(arr - ep_med, axis=1)
+    ys, xs = np.meshgrid(np.linspace(-1.0, 1.0, 64), np.linspace(-1.0, 1.0, 64), indexing="ij")
+    uv = np.zeros((T, 2), dtype=np.float64)
+    for t in range(T):
+        sc = diff[t].copy()
+        sc[:14, :] = 0.0
+        w = np.exp(np.clip((sc - sc.max() * 0.65) * 18.0, -12.0, 8.0))
+        w /= max(float(w.sum()), 1e-8)
+        uv[t, 0] = float(np.sum(w * xs))
+        uv[t, 1] = float(np.sum(w * ys))
+    duv = np.zeros_like(uv)
+    duv[1:] = uv[1:] - uv[:-1]
+
+    f0 = arr[0].transpose(1, 2, 0); fT = arr[-1].transpose(1, 2, 0)
+    t_med = np.median(f0[24:54, 14:50].reshape(-1, 3), axis=0)
+    anom = np.minimum(np.linalg.norm(f0 - t_med, axis=-1), np.linalg.norm(fT - t_med, axis=-1))
+    anom[:20, :] = 0.0; anom[54:, :] = 0.0; anom[:, :18] = 0.0; anom[:, 48:] = 0.0
+    obs_uv = None
+    if float(anom.max()) > 0.24:
+        m = anom >= max(0.22, float(np.percentile(anom, 98.5)))
+        if m.any():
+            obs_uv = (float(xs[m].mean()), float(ys[m].mean()))
+
+    m2 = diff.reshape(T, 2, 32, 2, 32).mean(axis=(2, 4))
+    feats = np.concatenate([uv * 3.0, duv * 14.0, m2.reshape(T, 4) * 3.0, auds * 0.35], axis=1).astype(np.float64)
+    return feats, obs_uv
+
+
+class NeuralMDNRampJEPA(nn.Module):
+    """O(1) 3-Mode Gaussian Mixture Dynamics Network (constant time & memory regardless of bank size N)."""
+
+    def __init__(self, d_z: int = 28, n_modes: int = 3):
+        super().__init__()
+        self.d_z = int(d_z)
+        self.n_modes = int(n_modes)
+        self.trunk = nn.Sequential(
+            nn.Linear(d_z + 4, 128),
+            nn.LayerNorm(128), nn.GELU(),
+            nn.Linear(128, 128),
+            nn.LayerNorm(128), nn.GELU(),
+        )
+        self.pi_head = nn.Linear(128, n_modes)
+        self.mu_head = nn.Linear(128, n_modes * d_z)
+        self.lv_head = nn.Linear(128, n_modes * d_z)
+        self.mu_z: Optional[np.ndarray] = None
+        self.sd_z: Optional[np.ndarray] = None
+        self.W_probe: Optional[np.ndarray] = None
+
+    def forward_gmm(self, z_n: torch.Tensor, obs_f: torch.Tensor):
+        h = self.trunk(torch.cat([z_n, obs_f], dim=-1))
+        pi_logits = self.pi_head(h)
+        mu = self.mu_head(h).view(-1, self.n_modes, self.d_z)
+        lv = self.lv_head(h).view(-1, self.n_modes, self.d_z).clamp(-7.0, 2.0)
+        return pi_logits, mu, lv
+
+    @staticmethod
+    def _obs_feat_batch(z_raw: np.ndarray, obs_uv_batch: np.ndarray) -> np.ndarray:
+        has_o = obs_uv_batch[:, 2:3]
+        u = z_raw[:, 0:1] / 3.0
+        v = z_raw[:, 1:2] / 3.0
+        du = np.where(has_o > 0.5, obs_uv_batch[:, 0:1] - u, 0.0)
+        dv = np.where(has_o > 0.5, obs_uv_batch[:, 1:2] - v, 0.0)
+        dist = np.where(has_o > 0.5, np.hypot(du, dv), 2.0)
+        return np.concatenate([du * 3.0, dv * 3.0, dist, has_o], axis=1).astype(np.float32)
+
+    def fit_mdn(
         self,
-        p16_t: np.ndarray,
-        p16_prev: np.ndarray,
-        audio_t: np.ndarray,
-        action: int,
-        p16_nxt: np.ndarray,
-        audio_nxt: np.ndarray,
-        done: bool,
-        catastrophe: bool,
-    ) -> float:
-        if not self.enable_h10 or self.last_occluded:
-            if catastrophe and self.enable_h10:
-                self.curr_spill_rad_est = max(0.22, self.curr_spill_rad_est * 0.85)
-            return 0.0
+        feat_seqs: List[np.ndarray],
+        obs_uvs: List[Optional[Tuple[float, float]]],
+        state_seqs: List[np.ndarray],
+        epochs: int = 120,
+    ) -> None:
+        torch.manual_seed(0)
+        np.random.seed(0)
+        X_all = np.concatenate(feat_seqs, axis=0)
+        self.mu_z = X_all.mean(0)
+        self.sd_z = np.maximum(X_all.std(0), 1e-4)
 
-        ft = spatial_invariant_patch_feat(p16_t, p16_prev)
-        fn = spatial_invariant_patch_feat(p16_nxt, p16_t)
-        st = np.append(ft, 1.0) @ self.W_vis_state
-        sn = np.append(fn, 1.0) @ self.W_vis_state
+        Xp = np.concatenate([X_all, np.ones((len(X_all), 1))], axis=1)
+        Sp = np.concatenate([s.astype(np.float64) for s in state_seqs], axis=0)
+        self.W_probe = np.linalg.solve(Xp.T @ Xp + 2.0 * np.eye(Xp.shape[1]), Xp.T @ Sp)
 
-        ax, ay = ARM_ACTIONS[int(action)]
-        df = np.array([st[2], st[3], st[4], st[5], ax, ay, 1.0])
-        ds_base = df @ self.W_dyn_base
-        ds_pred = df @ self._effective_W_dyn()
-        ds_obs = sn - st
+        z_raw_l, zn_l, dzn_l, obs_l = [], [], [], []
+        for f, o in zip(feat_seqs, obs_uvs):
+            fn = (f - self.mu_z) / self.sd_z
+            ou, ov = o if o is not None else (0.0, 0.0)
+            ho = 1.0 if o is not None else 0.0
+            for t in range(len(f) - 1):
+                z_raw_l.append(f[t])
+                zn_l.append(fn[t])
+                dzn_l.append(fn[t + 1] - fn[t])
+                obs_l.append([ou, ov, ho])
 
-        pos_err = float(np.linalg.norm(ds_obs[:2] - ds_pred[:2]))
-        cmd_m = math.hypot(ax, ay)
-        aud_tdot = max(0.0, float((np.concatenate([audio_nxt[self.slosh_aud_cols], [cmd_m, 1.0]]) @ self.W_aud_slosh)[0]))
-        slosh_err = max(0.0, aud_tdot - abs(float(st[5] + ds_pred[5]))) * 0.05
-        surp = pos_err + slosh_err + (0.25 if catastrophe else 0.0)
-        self.last_obs_surprise = surp
-        self.ema_surp = 0.90 * self.ema_surp + 0.10 * min(surp, 0.3)
+        z_raw = np.stack(z_raw_l); zn = np.stack(zn_l); dzn = np.stack(dzn_l); obs_b = np.stack(obs_l)
+        obs_f = self._obs_feat_batch(z_raw, obs_b)
 
-        if self.shift_cooldown > 0:
-            self.shift_cooldown -= 1
-        elif surp > max(0.035, 2.1 * self.ema_surp):
-            self.cusum_stat += surp - 1.4 * self.ema_surp
-            if self.cusum_stat > 0.08:
-                self.rls_accel.soft_reset(0.25)
-                self.rls_slosh.soft_reset(0.25)
-                self.cusum_stat = 0.0
-                self.shift_cooldown = 22
-                self.shift_count += 1
-        else:
-            self.cusum_stat = max(0.0, 0.85 * self.cusum_stat)
+        zt = torch.tensor(zn, dtype=torch.float32)
+        dzt = torch.tensor(dzn, dtype=torch.float32)
+        oft = torch.tensor(obs_f, dtype=torch.float32)
 
-        if catastrophe:
-            obstacles = self.scene_info.get("obstacles", [])
-            gx_b, gy_b = (float(self.s_belief[0]), float(self.s_belief[1])) if self.s_belief is not None else (float(st[0]), float(st[1]))
-            min_od = min([math.hypot(gx_b - ox, gy_b - oy) for ox, oy in obstacles] or [1.0])
-            if min_od >= 0.13:
-                obs_th = abs(float(self.s_belief[4])) if self.s_belief is not None else 0.30
-                if 0.16 < obs_th < self.curr_spill_rad_est:
-                    self.curr_spill_rad_est = max(0.22, 0.55 * self.curr_spill_rad_est + 0.45 * obs_th)
-                else:
-                    self.curr_spill_rad_est = max(0.22, self.curr_spill_rad_est * 0.84)
-                self.rls_slosh.update(np.array([1.0]), np.array([min(2.0, float(self.rls_slosh.W[0, 0]) + 0.25)]))
-        elif abs(ax) > 0.35:
-            sp_obs = float(np.hypot(sn[2], sn[3]))
-            sp_base = float(np.hypot(st[2] + ds_base[2], st[3] + ds_base[3]))
-            if sp_base > 0.08:
-                ratio_a = float(np.clip(sp_obs / sp_base, 0.75, 1.75))
-                self.rls_accel.update(np.array([1.0]), np.array([ratio_a]))
-            td_base = abs(float(st[5] + ds_base[5]))
-            if td_base > 0.15 and aud_tdot > 0.10:
-                ratio_s = float(np.clip(aud_tdot / td_base, 0.75, 2.0))
-                self.rls_slosh.update(np.array([1.0]), np.array([ratio_s]))
+        opt = torch.optim.AdamW(self.parameters(), lr=2.5e-3, weight_decay=1e-3)
+        self.train()
+        bs = 256
+        for _ in range(epochs):
+            perm = torch.randperm(len(zt))
+            for i in range(0, len(zt), bs):
+                idx = perm[i : i + bs]
+                pi_l, mu, lv = self.forward_gmm(zt[idx], oft[idx])
+                target = dzt[idx].unsqueeze(1)
+                var = torch.exp(lv)
+                log_p_comp = -0.5 * torch.sum(((target - mu) ** 2) / var + lv + math.log(2.0 * math.pi), dim=-1)
+                log_pi = F.log_softmax(pi_l, dim=-1)
+                nll = -torch.logsumexp(log_pi + log_p_comp, dim=-1).mean()
+                opt.zero_grad(); nll.backward()
+                torch.nn.utils.clip_grad_norm_(self.parameters(), 2.0)
+                opt.step()
+        self.eval()
 
-        return surp
+    def decode_state(self, feat: np.ndarray) -> np.ndarray:
+        assert self.W_probe is not None
+        if feat.ndim == 1:
+            return np.append(feat, 1.0) @ self.W_probe
+        return np.concatenate([feat, np.ones((len(feat), 1))], axis=1) @ self.W_probe
+
+    @torch.no_grad()
+    def rollout_deterministic(self, f0: np.ndarray, steps: int, obs_uv: Optional[Tuple[float, float]] = None) -> np.ndarray:
+        assert self.mu_z is not None and self.sd_z is not None
+        ou, ov = obs_uv if obs_uv is not None else (0.0, 0.0)
+        ho = 1.0 if obs_uv is not None else 0.0
+        obs_b = np.array([[ou, ov, ho]], dtype=np.float32)
+
+        z_raw = f0.copy()[None]
+        out = [f0.copy()]
+        for _ in range(steps):
+            zn = ((z_raw - self.mu_z) / self.sd_z).astype(np.float32)
+            of = self._obs_feat_batch(z_raw, obs_b)
+            pi_l, mu, _ = self.forward_gmm(torch.from_numpy(zn), torch.from_numpy(of))
+            pi = F.softmax(pi_l, dim=-1).unsqueeze(-1)
+            dz_n = torch.sum(pi * mu, dim=1).numpy()
+            z_raw = z_raw + dz_n * self.sd_z
+            out.append(z_raw[0].copy())
+        return np.stack(out, axis=0)
+
+    @torch.no_grad()
+    def rollout_multimodal_particles(
+        self, f0: np.ndarray, steps: int, obs_uv: Optional[Tuple[float, float]] = None, n_particles: int = 32, seed: int = 0
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        assert self.mu_z is not None and self.sd_z is not None
+        rng = np.random.default_rng(seed)
+        ou, ov = obs_uv if obs_uv is not None else (0.0, 0.0)
+        ho = 1.0 if obs_uv is not None else 0.0
+        obs_b = np.repeat(np.array([[ou, ov, ho]], dtype=np.float32), n_particles, axis=0)
+
+        z_raw = np.repeat(f0.copy()[None], n_particles, axis=0)
+        trajs = np.zeros((n_particles, steps + 1, self.d_z), dtype=np.float64)
+        trajs[:, 0] = z_raw
+        for t in range(steps):
+            zn = ((z_raw - self.mu_z) / self.sd_z).astype(np.float32)
+            of = self._obs_feat_batch(z_raw, obs_b)
+            pi_l, mu, lv = self.forward_gmm(torch.from_numpy(zn), torch.from_numpy(of))
+            probs = F.softmax(pi_l, dim=-1).numpy()
+            mu_np = mu.numpy(); std_np = np.exp(0.5 * lv.numpy())
+            dz_n = np.zeros((n_particles, self.d_z), dtype=np.float64)
+            for k in range(n_particles):
+                m_idx = int(rng.choice(self.n_modes, p=probs[k]))
+                dz_n[k] = mu_np[k, m_idx] + 0.55 * std_np[k, m_idx] * rng.standard_normal(self.d_z)
+            z_raw = z_raw + dz_n * self.sd_z
+            trajs[:, t + 1] = z_raw
+        return trajs, np.full(n_particles, 1.0 / n_particles, dtype=np.float64)
+
+
+CausalMultimodalRampJEPA = NeuralMDNRampJEPA
