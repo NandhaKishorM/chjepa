@@ -61,9 +61,9 @@ def main() -> None:
 
     rows_right = "\n".join([
         _bar_row("6. Unseen RGB Permutation + Tall Glass", "0% rule", 10.0, "100%", c1["tasks"]["unseen_colors_hue_perm"]["goal_pct"]),
-        _bar_row("7. Meta IntPhys 2 (fps=8, 156 clips)", "46.9%", ip2["loso_unseen_scene"]["OVERALL"]["pixel_diff"], "71.9%", ip2["loso_unseen_scene"]["OVERALL"]["ours_full"]),
+        _bar_row("7. Meta IntPhys 2 (Synth 3D, fps=8)", "46.9%", ip2["loso_unseen_scene"]["OVERALL"]["pixel_diff"], "71.9%", ip2["loso_unseen_scene"]["OVERALL"]["ours_full"]),
         _bar_row("8. IntPhys 2 Moving Camera (LOSO)", "40.0%", ip2["loso_unseen_scene"]["Cam=Moving"]["pixel_diff"], "80.0%", ip2["loso_unseen_scene"]["Cam=Moving"]["ours_full"]),
-        _bar_row("9. Real Franka DROID-100 (4-Step)", "4.0 cm", dr_b, "1.5 cm", dr_o, lower_better=True),
+        _bar_row("9. Real-World Franka DROID-100", "4.0 cm", dr_b, "1.5 cm", dr_o, lower_better=True),
         _bar_row("10. UR5e 5-Frame Blackout Tracking", "0.95", ur_b, "0.13", ur_o, lower_better=True),
     ])
 
@@ -99,8 +99,8 @@ def main() -> None:
     </style></head><body>
       <div class="hdr">
         <div>
-          <div class="title">chjepa v0.2.0: Pure From-Scratch Benchmark Results</div>
-          <div class="sub">100% from-scratch pixel + 16 kHz audio JEPA (0% DINOv2, 0% camera calibration, 0% color rules, 0% GT leakage)</div>
+          <div class="title">chjepa v0.2.0: Benchmark Results (Zero Pretrained Weights)</div>
+          <div class="sub">0% DINOv2, 0% camera calibration, 0% color rules, 0% GT leakage (learned ConvNets/MDN + classical motion/FFT features)</div>
         </div>
         <div class="pills">
           <div class="pill">pip install chjepa</div>

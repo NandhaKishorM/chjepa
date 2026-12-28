@@ -159,7 +159,7 @@ def _make_title_card(title: str, subtitle: str, bullets: List[str], n_frames: in
         y += 56
     d.text(
         (120, H_HD - 145),
-        "CH-JEPA v0.2.0: 100% From-Scratch Pixel+Audio JEPA + O(1) MDN + H9/H10 (0% Pretrained Backbones)",
+        "CH-JEPA v0.2.0: Zero-Pretraining Pixel+Audio JEPA + O(1) MDN + H9/H10 (0% DINOv2, 0% _project_3d)",
         font=F_MONO,
         fill=(155, 165, 180),
     )
@@ -650,10 +650,10 @@ def render_video_4(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> No
 def render_video_5(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> None:
     frames, wavs = _make_title_card(
         "Video 5: I Solved JEPA — Full Demonstration",
-        "100% Pure From-Scratch World Model Integrated Run + Real 3D Benchmarks",
+        "Zero-Pretraining World Model Run + Synthetic 3D & Real-World Benchmarks",
         [
             "Tall Wine Glass + Slippery Floor + Obstacle + 3D Occluder + t=10 Bump Recovery",
-            "Verified Real 3D: Meta IntPhys 2 fps=8 (71.9% LOSO / 80.0% Moving), DROID-100 (1.49cm)",
+            "Synth 3D IntPhys 2 fps=8: 71.9% LOSO (80% Moving) | Real DROID-100: 1.49cm",
             "External Gymnasium Pixels: Pendulum-v1 (-133.6), CartPole-v1 (200/200)",
         ],
         n_frames=28,
@@ -692,7 +692,7 @@ def render_video_5(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> No
         uv_b = (float(h10.kp_bel[2 * ee]), float(h10.kp_bel[2 * ee + 1]))
         occ_now = bool(h10.occ_u_range is not None and h10.occ_u_range[0] <= uv_b[0] <= h10.occ_u_range[1])
 
-        can = _make_base_canvas("Video 5 · I Solved JEPA — Full Scratch Demonstration", "OOD Tall Glass + Slippery Floor + 3D Occluder + t=10 Bump Recovery (0% DINOv2)", "100% FROM-SCRATCH JEPA")
+        can = _make_base_canvas("Video 5 · Full Zero-Pretraining Demonstration", "OOD Tall Glass + Slippery Floor + 3D Occluder + t=10 Bump Recovery (0% DINOv2)", "0% PRETRAINED WEIGHTS")
         d = ImageDraw.Draw(can)
         d.rounded_rectangle([38, 102, 616, 558], radius=16, fill=CARD, outline=ACCENT if bumped else BORDER, width=3 if bumped else 2)
         st_lbl = "UNEXPECTED BUMP!" if bumped else ("BEHIND 3D OCCLUDER!" if info["occluded"] else ("GOAL REACHED!" if ef.goal_reached else "Live 3D Camera"))
@@ -722,14 +722,14 @@ def render_video_5(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> No
 
 
 def render_video_6(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> None:
-    """Video 6: 3-Level 180-Step Multi-Stage Planning + Real-World Moving-Camera & External Gym Proof."""
+    """Video 6: 3-Level 180-Step Multi-Stage Planning + Synthetic 3D & Real-World Validation."""
     frames, wavs = _make_title_card(
         "Video 6: Multi-Stage 180-Step Planning & External Physics",
-        "3-Level Symbolic/Meso/Micro Hierarchy + IntPhys 2 Moving Cameras + Farama Gymnasium",
+        "3-Level Hierarchy + IntPhys 2 (Synthetic 3D) + DROID-100 / UR5e (Real) + Gymnasium",
         [
             "4-stage 180-step tabletop mission with double obstacles, 3D occluder & t=70 bump",
-            "Meta IntPhys 2 (fps=8): 68.8% Zero-Shot / 71.9% LOSO (80.0% Moving Camera)",
-            "External Pure-Pixel Control: Pendulum-v1 (-133.6) & CartPole-v1 (200/200)",
+            "Meta IntPhys 2 (Synth 3D, fps=8): 68.8% 0-Shot / 71.9% LOSO (80.0% Moving Cam)",
+            "External Pixel Control: Pendulum-v1 (-133.6) & CartPole-v1 (200/200)",
         ],
         n_frames=26,
     )
@@ -796,15 +796,15 @@ def render_video_6(model: ScratchWorldModel, tr_eps: List[Dict[str, Any]]) -> No
             d.text((60, 622), f"Step {e.t:03d} | Stages Done: {st_idx + (1 if e.goal_reached else 0)}/4 | Tilt={e.theta:+.2f}", font=F_MONO, fill=TEAL)
 
             d.rounded_rectangle([664, 106, 1242, 678], radius=16, fill=CARD, outline=BORDER, width=2)
-            d.text((686, 120), "External & Real-World Validation Summary", font=F_H2, fill=BLUE)
+            d.text((686, 120), "Synthetic 3D & Real-World Validation", font=F_H2, fill=BLUE)
             lines = [
-                ("Meta IntPhys 2 (fps=8, 156 clips, 0% DINOv2):", (26, 25, 23)),
-                ("  Zero-Shot: 68.8% | LOSO: 71.9% | Moving Cam: 80.0%", TEAL),
-                ("Franka DROID-100 (Unseen Kitchens 70..81):", (26, 25, 23)),
+                ("Meta IntPhys 2 (Synth 3D, fps=8, 156 clips):", (26, 25, 23)),
+                ("  0-Shot: 68.8% | LOSO: 71.9% | Moving Cam: 80.0%", TEAL),
+                ("Franka DROID-100 (Real Kitchens 70..81):", (26, 25, 23)),
                 ("  4-step 3D MAE: 0.0149 m | Stream Dropout: 0.0174 m", TEAL),
-                ("Wikimedia UR5e Lab Robot (5-frame blackout):", (26, 25, 23)),
+                ("Wikimedia UR5e (Real Lab Arm, 5-frame blackout):", (26, 25, 23)),
                 ("  Belief Filter: 0.1316 vs 0.9459 stateless (7.2x drop)", TEAL),
-                ("External Farama Gymnasium (Pure Pixels, 0% GT):", (26, 25, 23)),
+                ("External Farama Gymnasium (Pixels, 0% GT):", (26, 25, 23)),
                 ("  Pendulum-v1: R^2=[0.999,0.999,0.949], Return=-133.6 (Std)", BLUE),
                 ("  Pendulum OOD (g=14.5,m=1.35): -474.5 vs -831.4 static", BLUE),
                 ("  CartPole-v1: 200/200 (Std), 149.5 vs 127.2 static (OOD)", BLUE),
