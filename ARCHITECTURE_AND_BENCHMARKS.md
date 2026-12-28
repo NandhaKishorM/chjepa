@@ -2,9 +2,9 @@
 
 **CH-JEPA v0.2.0** removes **all pretrained vision backbones** (`0% DINOv2`, `0% ImageNet`, `0% transformers`), **all 3D camera calibration matrices** (`0% _project_3d`) in any agent or planner, **all tabletop RGB color heuristics**, **all digitally pasted occlusion boxes**, and **all test-time ground-truth state leakage**.
 
-**Component Breakdown (Learned-From-Scratch Neural Networks vs. Classical Features):**
-- **Learned from random initialization (`PyTorch`):** `ScratchWorldModel` (`ScratchKeypointEncoder` + `ScratchFoveatedSloshEncoder` ConvNets + `kp_pred`, `dyn_pred`, `inv_dyn`, `haz_head`, `aud_head`, `edge_pred`, taking RGB alongside fixed Sobel/coordinate channels), `NeuralMDNRampJEPA` (3-mode GMM MLP), `SharpScratchPendulumEncoder` (`Pendulum-v1` keypoint ConvNet), `ScratchIntPhysJEPA` (`train_intphys2_scratch.py`), and `BilinearMetric` (`eval_intphys2_fps8.py`).
-- **Classical / hand-designed image & signal features + linear SVD/Ridge/EWRLS:** `ScratchVideoMotionEncoder` (Sobel + 17x17 local avg + 6x6 pooling + centroids for DROID-100, UR5e, and `VideoPhysicsScorer`), 2D block-matching camera stabilization + Sobel/chroma/gap cues (`eval_intphys2_fps8.py`), median-centroid ramp features (`extract_scratch_ramp_episode`), pixel-row band centroids (`CartPole-v1`), 16 kHz FFT `AudioSpecEncoder`, and `parse_image_obstacles_and_occluder` + image-space A*.
+**Architecture Breakdown:**
+- **Learned neural modules (random initialization):** `ScratchWorldModel` (`ScratchKeypointEncoder` + `ScratchFoveatedSloshEncoder` ConvNets + `kp_pred`, `dyn_pred`, `inv_dyn`, `haz_head`, `aud_head`, `edge_pred`, taking RGB alongside fixed Sobel/coordinate channels), `NeuralMDNRampJEPA` (3-mode GMM MLP), `SharpScratchPendulumEncoder` (`Pendulum-v1` keypoint ConvNet), `ScratchIntPhysJEPA` (`train_intphys2_scratch.py`), and `BilinearMetric` (`eval_intphys2_fps8.py`).
+- **Classical image & signal features + linear SVD/Ridge/EWRLS:** `ScratchVideoMotionEncoder` (Sobel + 17x17 local avg + 6x6 pooling + centroids for DROID-100, UR5e, and `VideoPhysicsScorer`), 2D block-matching camera stabilization + Sobel/chroma/gap cues (`eval_intphys2_fps8.py`), median-centroid ramp features (`extract_scratch_ramp_episode`), pixel-row band centroids (`CartPole-v1`), 16 kHz FFT `AudioSpecEncoder`, and `parse_image_obstacles_and_occluder` + image-space A*.
 
 ---
 

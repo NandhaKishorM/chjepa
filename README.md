@@ -7,12 +7,12 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pyproject.toml)
 
-A Joint-Embedding Predictive Architecture (JEPA), proposed by Yann LeCun, learns about the world by predicting compact internal states rather than painting every pixel of future frames. Version `0.2.0` of `chjepa` removes all pretrained vision backbones (`0% DINOv2`, `0% ImageNet`, `0% transformers`), all 3D camera calibration matrices (`0% _project_3d`) in agents and planners, all tabletop RGB color rules, all digitally pasted occlusion boxes, and all test-time ground-truth state leakage.
+A Joint-Embedding Predictive Architecture (JEPA), proposed by Yann LeCun, learns about the world by predicting compact internal states rather than painting every pixel of future frames. Version `0.2.0` of `chjepa` uses zero pretrained vision backbones (`0% DINOv2`, `0% ImageNet`, `0% transformers`), zero 3D camera calibration matrices (`0% _project_3d`) in agents and planners, zero tabletop RGB color rules, zero digitally pasted occlusion boxes, and zero test-time ground-truth state leakage.
 
-### Transparency: Learned Neural Networks vs. Classical Signal/Image Features
-To keep the claims completely accurate, `chjepa` combines **random-init neural networks trained from scratch** with **classical (non-learned) signal and image-processing descriptors** depending on the task:
-- **Learned from scratch (random-init `Conv2d`/MLPs):** `ScratchWorldModel` (48x48 spatial keypoint ConvNet + 36x36 foveated slosh ConvNet + latent predictors/hazard/audio/edge heads, using RGB alongside fixed Sobel/coordinate channels), `NeuralMDNRampJEPA` (3-mode GMM dynamics MLP), `SharpScratchPendulumEncoder` (`Pendulum-v1` 96x96 keypoint ConvNet), `ScratchIntPhysJEPA` (`53.1%` / `54.2%` on synthetic IntPhys 2), and `BilinearMetric` (`IntPhys 2`).
-- **Hand-designed classical features + linear/EWRLS models (no learned ConvNet weights in the encoder):** `ScratchVideoMotionEncoder` (Sobel edges + 17x17 local avg + 6x6 pooling + motion centroids for DROID-100, UR5e, and `VideoPhysicsScorer`), 2D block-matching stabilization + Sobel/chroma/gap cues in `eval_intphys2_fps8.py` (`68.8%` / `71.9%`), median-centroid extraction before `NeuralMDNRampJEPA`, hardcoded pixel-row bands for `CartPole-v1`, 16 kHz FFT `AudioSpecEncoder`, and 2D anomaly parsing + A* waypoints.
+### Architecture Summary
+Depending on the task, `chjepa` combines **random-init neural networks** with **classical signal and image descriptors**:
+- **Learned neural modules (random initialization):** `ScratchWorldModel` (48x48 spatial keypoint ConvNet + 36x36 foveated slosh ConvNet + latent predictors/hazard/audio/edge heads, taking RGB alongside fixed Sobel/coordinate channels), `NeuralMDNRampJEPA` (3-mode GMM dynamics MLP), `SharpScratchPendulumEncoder` (`Pendulum-v1` 96x96 keypoint ConvNet), `ScratchIntPhysJEPA` (`53.1%` / `54.2%` on synthetic IntPhys 2), and `BilinearMetric` (`IntPhys 2`).
+- **Classical descriptors + linear/EWRLS models:** `ScratchVideoMotionEncoder` (Sobel edges + 17x17 local avg + 6x6 pooling + motion centroids for DROID-100, UR5e, and `VideoPhysicsScorer`), 2D block-matching stabilization + Sobel/chroma/gap cues in `eval_intphys2_fps8.py` (`68.8%` / `71.9%`), median-centroid extraction before `NeuralMDNRampJEPA`, pixel-row band centroids for `CartPole-v1`, 16 kHz FFT `AudioSpecEncoder`, and 2D anomaly parsing + A* waypoints.
 
 ---
 
